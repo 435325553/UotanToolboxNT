@@ -2090,4 +2090,25 @@ ADB下填写序号，一次一个！</value>
   <data name="WirelessADB_Connected" xml:space="preserve">
     <value>已连接</value>
   </data>
+  <data name="Appmgr_SelectAll" xml:space="preserve">
+    <value>全选</value>
+  </data>
+  <data name="Appmgr_SelectedCount" xml:space="preserve">
+    <value>已选 {0} 项</value>
+  </data>
+  <data name="Appmgr_BatchExport" xml:space="preserve">
+    <value>批量导出</value>
+  </data>
+  <data name="Appmgr_BatchInstall" xml:space="preserve">
+    <value>批量安装</value>
+  </data>
+  <data name="Appmgr_SelectApkFiles" xml:space="preserve">
+    <value>选择要批量安装的安装包</value>
+  </data>
+  <data name="Appmgr_BatchExportResult" xml:space="preserve">
+    <value>批量导出完成：成功 {0} 个，失败 {1} 个</value>
+  </data>
+  <data name="Appmgr_BatchInstallResult" xml:space="preserve">
+    <value>批量安装完成：成功 {0} 个，失败 {1} 个</value>
+  </data>
 </root>
