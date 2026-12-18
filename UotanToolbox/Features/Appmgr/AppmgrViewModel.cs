@@ -1,4 +1,4 @@
-﻿using Avalonia.Controls.Notifications;
+using Avalonia.Controls.Notifications;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -658,141 +658,91 @@ public partial class AppmgrViewModel : MainPageBase
         IsBusy = false;
     }
 
+    /// <summary>提取安装包：勾选几个就提几个，全部放进同一个文件夹（不再是每个应用一个子目录）。</summary>
     [RelayCommand]
     public async Task ExtractInstaller()
     {
-        IsBusy = true;
+        List<ApplicationInfo> selected = SelectedApplications();
+        if (selected.Count == 0)
+        {
+            ShowErrorDialog(GetTranslation("Appmgr_AppIsNotSelected"));
+            return;
+        }
+        if (!await GetDevicesInfo.SetDevicesInfoLittle())
+        {
+            ShowErrorDialog(GetTranslation("Common_NotConnected"));
+            return;
+        }
+
+        MainViewModel sukiViewModel = GlobalData.MainViewModelInstance;
+        if (sukiViewModel.Status != GetTranslation("Home_Android"))
+        {
+            ShowErrorDialog(GetTranslation("Common_OpenADB"));
+            return;
+        }
+
+        string? targetDir = await PickExtractFolderAsync();
+        if (string.IsNullOrEmpty(targetDir))
+        {
+            return;
+        }
+
         try
         {
-            if (!await GetDevicesInfo.SetDevicesInfoLittle())
-            {
-                ShowErrorDialog(GetTranslation("Common_NotConnected"));
-                return;
-            }
+            _ = Directory.CreateDirectory(targetDir);
+        }
+        catch
+        {
+            // 目录不可用时交给后面的 pull 自己报错
+        }
 
-            MainViewModel sukiViewModel = GlobalData.MainViewModelInstance;
-            if (sukiViewModel.Status != GetTranslation("Home_Android"))
+        IsBusy = true;
+        int success = 0, failed = 0;
+        try
+        {
+            foreach (ApplicationInfo app in selected)
             {
-                ShowErrorDialog(GetTranslation("Common_OpenADB"));
-                return;
-            }
-
-            string selectedApp = SelectedApplication();
-            if (string.IsNullOrEmpty(selectedApp))
-            {
-                ShowErrorDialog(GetTranslation("Appmgr_AppIsNotSelected"));
-                return;
-            }
-
-            // Resolve the on-device apk path(s). Some apps are split (base + splits).
-            string pathOutput = await FeaturesHelper.AdbCmd(Global.thisdevice, $"shell pm path {selectedApp}");
-            if (string.IsNullOrWhiteSpace(pathOutput) ||
-                pathOutput.Contains("Package not found", StringComparison.OrdinalIgnoreCase) ||
-                pathOutput.Contains("Unknown package", StringComparison.OrdinalIgnoreCase))
-            {
-                ShowErrorDialog(GetTranslation("Appmgr_ExtractFailed"));
-                return;
-            }
-
-            // Look up a friendly display name for renaming the extracted apk.
-            ApplicationInfo? appInfo = Applications.FirstOrDefault(a => a.Name == selectedApp);
-            string friendlyName = SanitizeFileName(appInfo?.DisplayName);
-            if (string.IsNullOrWhiteSpace(friendlyName) || string.Equals(friendlyName, "package", StringComparison.OrdinalIgnoreCase))
-            {
-                friendlyName = SanitizeFileName(selectedApp);
-            }
-            if (string.IsNullOrWhiteSpace(friendlyName))
-            {
-                friendlyName = "app";
-            }
-
-            // Let the user choose where to extract the installer(s).
-            string? targetDir = await PickExtractFolderAsync();
-            if (string.IsNullOrEmpty(targetDir))
-            {
-                return; // user cancelled
-            }
-
-            string[] apkPaths = pathOutput.Split(separatorArray, StringSplitOptions.RemoveEmptyEntries);
-            bool anySuccess = false;
-            bool anyFailure = false;
-            int index = 0;
-            foreach (string rawPath in apkPaths)
-            {
-                string trimmed = rawPath.Trim();
-                if (string.IsNullOrWhiteSpace(trimmed))
+                (int pulled, int failedFiles) = await ExportApkFilesAsync(app.Name, app.DisplayName, targetDir);
+                if (pulled > 0 && failedFiles == 0)
                 {
-                    continue;
-                }
-                // pm path lines look like "package:/data/app/.../base.apk"
-                string onDevicePath = trimmed[(trimmed.IndexOf(':') + 1)..].Trim();
-                if (string.IsNullOrWhiteSpace(onDevicePath))
-                {
-                    continue;
-                }
-
-                string originalName = Path.GetFileName(onDevicePath);
-                string extension = Path.GetExtension(originalName);
-                if (string.IsNullOrEmpty(extension))
-                {
-                    extension = ".apk";
-                }
-                string newName;
-                if (apkPaths.Length == 1)
-                {
-                    newName = $"{friendlyName}{extension}";
+                    success++;
                 }
                 else
                 {
-                    // For split apks keep the original base/split qualifier for clarity.
-                    string stem = Path.GetFileNameWithoutExtension(originalName);
-                    newName = $"{friendlyName}_{stem}{extension}";
+                    failed++;
                 }
-                string destPath = Path.Combine(targetDir, newName);
-
-                string pullOutput = await FeaturesHelper.AdbCmd(Global.thisdevice, $"pull \"{onDevicePath}\" \"{destPath}\"");
-                bool ok = pullOutput.Contains("1 file pulled", StringComparison.OrdinalIgnoreCase) ||
-                          pullOutput.Contains("bytes in", StringComparison.OrdinalIgnoreCase) ||
-                          pullOutput.Contains("file pulled", StringComparison.OrdinalIgnoreCase);
-                if (ok && File.Exists(destPath))
-                {
-                    anySuccess = true;
-                }
-                else
-                {
-                    anyFailure = true;
-                }
-                index++;
-            }
-
-            if (anySuccess && !anyFailure)
-            {
-                Global.MainToastManager.CreateToast()
-                                       .WithTitle(GetTranslation("Common_Succ"))
-                                       .WithContent(GetTranslation("Appmgr_ExtractSuccess"))
-                                       .OfType(NotificationType.Success)
-                                       .Dismiss().ByClicking()
-                                       .Dismiss().After(TimeSpan.FromSeconds(4))
-                                       .Queue();
-            }
-            else if (anySuccess && anyFailure)
-            {
-                Global.MainToastManager.CreateToast()
-                                       .WithTitle(GetTranslation("Common_Warn"))
-                                       .WithContent(GetTranslation("Appmgr_ExtractPartial"))
-                                       .OfType(NotificationType.Warning)
-                                       .Dismiss().ByClicking()
-                                       .Dismiss().After(TimeSpan.FromSeconds(5))
-                                       .Queue();
-            }
-            else
-            {
-                ShowErrorDialog(GetTranslation("Appmgr_ExtractFailed"));
             }
         }
         finally
         {
             IsBusy = false;
+        }
+
+        if (failed == 0)
+        {
+            Global.MainToastManager.CreateToast()
+                                   .WithTitle(GetTranslation("Common_Succ"))
+                                   .WithContent(selected.Count > 1
+                                       ? string.Format(GetTranslation("Appmgr_BatchExportResult"), success, failed)
+                                       : GetTranslation("Appmgr_ExtractSuccess"))
+                                   .OfType(NotificationType.Success)
+                                   .Dismiss().ByClicking()
+                                   .Dismiss().After(TimeSpan.FromSeconds(4))
+                                   .Queue();
+        }
+        else if (success > 0)
+        {
+            Global.MainToastManager.CreateToast()
+                                   .WithTitle(GetTranslation("Common_Warn"))
+                                   .WithContent(string.Format(GetTranslation("Appmgr_BatchExportResult"), success, failed))
+                                   .OfType(NotificationType.Warning)
+                                   .Dismiss().ByClicking()
+                                   .Dismiss().After(TimeSpan.FromSeconds(5))
+                                   .Queue();
+        }
+        else
+        {
+            ShowErrorDialog(GetTranslation("Appmgr_ExtractFailed"));
         }
     }
 
@@ -875,6 +825,16 @@ public partial class AppmgrViewModel : MainPageBase
                 ? $"{friendlyName}{extension}"
                 : $"{friendlyName}_{Path.GetFileNameWithoutExtension(originalName)}{extension}";
             string destPath = Path.Combine(targetDir, newName);
+            if (File.Exists(destPath))
+            {
+                // 同一个文件夹里重复导出同名文件时自动加序号，避免互相覆盖
+                string baseName = Path.GetFileNameWithoutExtension(newName);
+                for (int i = 2; File.Exists(destPath); i++)
+                {
+                    destPath = Path.Combine(targetDir, $"{baseName} ({i}){extension}");
+                }
+                newName = Path.GetFileName(destPath);
+            }
 
             string pullOutput = await FeaturesHelper.AdbCmd(Global.thisdevice, $"pull \"{onDevicePath}\" \"{destPath}\"");
             bool ok = pullOutput.Contains("1 file pulled", StringComparison.OrdinalIgnoreCase) ||
@@ -892,7 +852,7 @@ public partial class AppmgrViewModel : MainPageBase
         return (pulled, failed);
     }
 
-    /// <summary>批量导出：把勾选的每个应用的安装包按应用名分目录拉到指定文件夹。</summary>
+    /// <summary>批量导出：把勾选的应用的安装包全部拉到同一个文件夹，不再按应用建子目录。</summary>
     [RelayCommand]
     public async Task BatchExtract()
     {
@@ -921,33 +881,22 @@ public partial class AppmgrViewModel : MainPageBase
             return;
         }
 
+        try
+        {
+            _ = Directory.CreateDirectory(targetDir);
+        }
+        catch
+        {
+            // 目录不可用时让后续 pull 自己报错
+        }
+
         IsBusy = true;
         int success = 0, failed = 0;
         try
         {
             foreach (ApplicationInfo app in selected)
             {
-                string folderName = SanitizeFileName(string.IsNullOrWhiteSpace(app.DisplayName) ? app.Name : app.DisplayName);
-                if (string.IsNullOrWhiteSpace(folderName))
-                {
-                    folderName = SanitizeFileName(app.Name);
-                }
-                if (string.IsNullOrWhiteSpace(folderName))
-                {
-                    folderName = "app";
-                }
-
-                string appDir = Path.Combine(targetDir, folderName);
-                try
-                {
-                    _ = Directory.CreateDirectory(appDir);
-                }
-                catch
-                {
-                    appDir = targetDir;
-                }
-
-                (int pulled, int failedFiles) = await ExportApkFilesAsync(app.Name, app.DisplayName, appDir);
+                (int pulled, int failedFiles) = await ExportApkFilesAsync(app.Name, app.DisplayName, targetDir);
                 if (pulled > 0 && failedFiles == 0)
                 {
                     success++;
