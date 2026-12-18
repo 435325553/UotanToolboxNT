@@ -5698,5 +5698,68 @@ namespace UotanToolbox.Assets {
                 return ResourceManager.GetString("WirelessADB_Connect", resourceCulture);
             }
         }
+
+        /// <summary>
+        ///   查找类似 Select all 的本地化字符串。
+        /// </summary>
+        public static string Appmgr_SelectAll {
+            get {
+                return ResourceManager.GetString("Appmgr_SelectAll", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 {0} selected 的本地化字符串。
+        /// </summary>
+        public static string Appmgr_SelectedCount {
+            get {
+                return ResourceManager.GetString("Appmgr_SelectedCount", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 Export selected 的本地化字符串。
+        /// </summary>
+        public static string Appmgr_BatchExport {
+            get {
+                return ResourceManager.GetString("Appmgr_BatchExport", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 Batch install 的本地化字符串。
+        /// </summary>
+        public static string Appmgr_BatchInstall {
+            get {
+                return ResourceManager.GetString("Appmgr_BatchInstall", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 Select packages to install 的本地化字符串。
+        /// </summary>
+        public static string Appmgr_SelectApkFiles {
+            get {
+                return ResourceManager.GetString("Appmgr_SelectApkFiles", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 Export finished: {0} succeeded, {1} failed 的本地化字符串。
+        /// </summary>
+        public static string Appmgr_BatchExportResult {
+            get {
+                return ResourceManager.GetString("Appmgr_BatchExportResult", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 Install finished: {0} succeeded, {1} failed 的本地化字符串。
+        /// </summary>
+        public static string Appmgr_BatchInstallResult {
+            get {
+                return ResourceManager.GetString("Appmgr_BatchInstallResult", resourceCulture);
+            }
+        }
     }
 }
