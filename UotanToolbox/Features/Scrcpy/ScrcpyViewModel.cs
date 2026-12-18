@@ -9,6 +9,7 @@ using SukiUI.Dialogs;
 using SukiUI.Toasts;
 using System;
 using System.ComponentModel.DataAnnotations;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using UotanToolbox.Common;
@@ -75,7 +76,22 @@ public partial class ScrcpyViewModel : MainPageBase
                             }
                             DateTime now = DateTime.Now;
                             string formattedDateTime = now.ToString("yyyy-MM-dd-HH-mm-ss");
-                            arg += $"--record {RecordFolder}/{Global.thisdevice}-{formattedDateTime}.mp4 ";
+                            // 无线 ADB 的 thisdevice 形如 192.168.2.10:5555，冒号是非法文件名字符；
+                            // 直接拼进 --record 路径会被 Windows 当成 NTFS 备用数据流（ADS），
+                            // 结果就是一个 0 字节的空文件。这里先做文件名净化，再整段加引号。
+                            string safeDevice = StringHelper.MakeSafeFileName(Global.thisdevice);
+                            string recordPath = Path.Combine(RecordFolder, $"{safeDevice}-{formattedDateTime}.mp4");
+                            try
+                            {
+                                _ = Directory.CreateDirectory(RecordFolder);
+                            }
+                            catch
+                            {
+                                Global.MainDialogManager.CreateDialog().WithTitle(GetTranslation("Common_Error")).OfType(NotificationType.Error).WithContent(GetTranslation("Common_FolderNoPermission")).Dismiss().ByClickingBackground().TryShow();
+                                IsConnecting = false;
+                                return;
+                            }
+                            arg += $"--record \"{recordPath}\" ";
                         }
                         arg += $"--video-bit-rate {BitRate}M --max-fps {FrameRate} ";
                         if (SizeResolution != 0)

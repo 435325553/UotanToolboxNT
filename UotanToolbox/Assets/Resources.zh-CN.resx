@@ -2069,4 +2069,25 @@ ADB下填写序号，一次一个！</value>
   <data name="Appmgr_StateUnknown" xml:space="preserve">
     <value>状态未知</value>
   </data>
+  <data name="Home_AutoScan" xml:space="preserve">
+    <value>扫描局域网并连接</value>
+  </data>
+  <data name="Home_AutoScanTip" xml:space="preserve">
+    <value>自动搜索局域网 5555 与模拟器默认端口</value>
+  </data>
+  <data name="Home_AutoScanRunning" xml:space="preserve">
+    <value>正在扫描局域网与模拟器端口…</value>
+  </data>
+  <data name="Home_AutoScanNone" xml:space="preserve">
+    <value>未发现可连接的设备</value>
+  </data>
+  <data name="Home_AutoScanDone" xml:space="preserve">
+    <value>已自动连接 {0} 台设备</value>
+  </data>
+  <data name="Home_AutoScanFail" xml:space="preserve">
+    <value>发现 {0} 个开放端口，但 adb 均未能连接</value>
+  </data>
+  <data name="WirelessADB_Connected" xml:space="preserve">
+    <value>已连接</value>
+  </data>
 </root>

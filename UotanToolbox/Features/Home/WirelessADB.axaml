@@ -8,10 +8,10 @@
 				 xmlns:assets="clr-namespace:UotanToolbox.Assets;assembly=UotanToolbox"
 				 Title="{x:Static assets:Resources.Home_WirelessADB}"
 				 CanMaximize="False"
-                 Width="850"
-                 Height="455"
-                 d:DesignHeight="450"
-                 d:DesignWidth="800"
+                 Width="900"
+                 Height="600"
+                 d:DesignHeight="600"
+                 d:DesignWidth="900"
                  mc:Ignorable="d">
 	<suki:SukiWindow.Hosts>
 		<suki:SukiToastHost Name="ToastHost"/>
@@ -34,12 +34,12 @@
 	<Viewbox>
 		<Grid>
 			<WrapPanel>
-				<suki:GlassCard Width="380" Height="380" Margin="30 15 15 15">
-					<StackPanel>
+				<suki:GlassCard Width="380" Height="500" Margin="25 15 15 15">
+					<StackPanel VerticalAlignment="Center">
 						<Image Name="QRCode"
 							   Width="210"
 							   Height="210"
-							   Margin="0 50 0 0"
+							   Margin="0 30 0 0"
 							   Source="/Assets/NotSupport.png"
 							   ToolTip.Tip="QR Code" />
 						<TextBlock HorizontalAlignment="Center"
@@ -49,9 +49,9 @@
 								   Text="{x:Static assets:Resources.Home_ScanQR}" />
 					</StackPanel>
 				</suki:GlassCard>
-				<suki:GlassCard Width="380" Height="380" Margin="15 15 30 15">
+				<suki:GlassCard Width="420" Height="500" Margin="15 15 25 15">
 					<suki:BusyArea Name="Connect">
-						<StackPanel Name="ConnectPanel" Orientation="Vertical" Margin="15 40 0 0" Spacing="20">
+						<StackPanel Name="ConnectPanel" Orientation="Vertical" Margin="15 20 0 0" Spacing="12">
 							<StackPanel Orientation="Horizontal">
 								<TextBlock Width="70" VerticalAlignment="Center" Text="{x:Static assets:Resources.Home_IPAndPort}"></TextBlock>
 								<TextBox Name="IPAndPort" Width="240"/>
@@ -60,9 +60,25 @@
 								<TextBlock Width="70" VerticalAlignment="Center" Text="{x:Static assets:Resources.Home_PairingCode}"></TextBlock>
 								<TextBox Name="PairingCode" Width="240"/>
 							</StackPanel>
-							<CheckBox Name="OHCheck" Margin="85 -10 0 0" Content="OpenHarmony设备" IsCheckedChanged="SetOH"/>
+							<CheckBox Name="OHCheck" Margin="85 -8 0 0" Content="OpenHarmony设备" IsCheckedChanged="SetOH"/>
 							<Button Width="240" Content="{x:Static assets:Resources.Home_Connect}" Click="WConnect"></Button>
 							<Button Width="240" Content="{x:Static assets:Resources.Home_WiredToLess}" Click="TWConnect" Name="WTW"></Button>
+							<TextBlock Name="ScanTip"
+									   Width="310"
+									   Margin="0 4 0 0"
+									   FontSize="12"
+									   TextWrapping="Wrap"
+									   Opacity="0.7"/>
+							<Button Name="AutoScanButton" Width="240" Click="AutoScanClick"></Button>
+							<TextBlock Name="ScanStatus"
+									   Width="310"
+									   FontSize="12"
+									   TextWrapping="Wrap"
+									   HorizontalAlignment="Center"/>
+							<ListBox Name="FoundList"
+									 Width="310"
+									 Height="110"
+									 FontSize="12" />
 						</StackPanel>
 					</suki:BusyArea>
 				</suki:GlassCard>

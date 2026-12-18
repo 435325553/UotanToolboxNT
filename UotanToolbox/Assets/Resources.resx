@@ -2069,4 +2069,25 @@ If you don't understand the above, please ignore it. The selection command only 
   <data name="Appmgr_StateUnknown" xml:space="preserve">
     <value>State Unknown</value>
   </data>
+  <data name="Home_AutoScan" xml:space="preserve">
+    <value>Scan LAN and connect</value>
+  </data>
+  <data name="Home_AutoScanTip" xml:space="preserve">
+    <value>Auto scan 5555 and emulator default ports</value>
+  </data>
+  <data name="Home_AutoScanRunning" xml:space="preserve">
+    <value>Scanning LAN and emulator ports...</value>
+  </data>
+  <data name="Home_AutoScanNone" xml:space="preserve">
+    <value>No connectable device found</value>
+  </data>
+  <data name="Home_AutoScanDone" xml:space="preserve">
+    <value>Connected {0} device(s) automatically</value>
+  </data>
+  <data name="Home_AutoScanFail" xml:space="preserve">
+    <value>Found {0} open port(s) but adb could not connect</value>
+  </data>
+  <data name="WirelessADB_Connected" xml:space="preserve">
+    <value>Connected</value>
+  </data>
 </root>

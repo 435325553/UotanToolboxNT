@@ -642,6 +642,27 @@ namespace UotanToolbox.Common
                 return null;
             }
         }
+        /// <summary>
+        /// 把任意文本转换为可安全用作文件名的片段。
+        /// 无线 ADB 的设备 ID 形如 192.168.2.10:5555，冒号在 Windows 上是非法文件名字符，
+        /// 直接拼进路径会被 NTFS 当成备用数据流（ADS），最终只留下一个 0 字节的空文件。
+        /// </summary>
+        public static string MakeSafeFileName(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                return "device";
+            }
+            char[] invalid = Path.GetInvalidFileNameChars();
+            StringBuilder builder = new StringBuilder(name.Length);
+            foreach (char c in name)
+            {
+                _ = builder.Append(c == ':' || Array.IndexOf(invalid, c) >= 0 ? '_' : c);
+            }
+            string result = builder.ToString().Trim().TrimEnd('.');
+            return string.IsNullOrEmpty(result) ? "device" : result;
+        }
+
         public static string RandomString(int length, string chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789")
         {
             Random random = new Random();

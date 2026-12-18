@@ -7,6 +7,8 @@ using SukiUI.Controls;
 using SukiUI.Dialogs;
 using SukiUI.Toasts;
 using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.IO;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -18,13 +20,16 @@ namespace UotanToolbox.Features.Home;
 
 public partial class WirelessADB : SukiWindow
 {
-    private const double AspectRatio = 850.0 / 455.0;
-    private Size _lastSize = new Size(850, 455);
+    private const double AspectRatio = 900.0 / 600.0;
+    private Size _lastSize = new Size(900, 600);
     private readonly ISukiDialogManager _thisDialogManager = new SukiDialogManager();
     private readonly ISukiToastManager _thisToastManager = new SukiToastManager();
     private static IImage? image;
     private static string GetTranslation(string key) => FeaturesHelper.GetTranslation(key);
     private CancellationTokenSource? _scanCts;
+    private CancellationTokenSource? _lanScanCts;
+    private readonly ObservableCollection<string> _foundDevices = [];
+    private bool _lanScanning;
 
     public static Bitmap ConvertToBitmap(byte[] imageData)
     {
@@ -40,6 +45,10 @@ public partial class WirelessADB : SukiWindow
         image = QRCode.Source;
         DialogHost.Manager = _thisDialogManager;
         ToastHost.Manager = _thisToastManager;
+        AutoScanButton.Content = GetTranslation("Home_AutoScan");
+        ScanTip.Text = GetTranslation("Home_AutoScanTip");
+        ScanStatus.Text = string.Empty;
+        FoundList.ItemsSource = _foundDevices;
         StartScanm();
         QRCode.Source = ConvertToBitmap(ADBPairHelper.QRCodeInit(Global.serviceID, Global.password));
         this.GetObservable(ClientSizeProperty).Subscribe(OnClientSizeChanged);
@@ -52,6 +61,9 @@ public partial class WirelessADB : SukiWindow
         _scanCts?.Cancel();
         _scanCts?.Dispose();
         _scanCts = null;
+        _lanScanCts?.Cancel();
+        _lanScanCts?.Dispose();
+        _lanScanCts = null;
     }
 
     private void OnClientSizeChanged(Size newSize)
@@ -96,6 +108,78 @@ public partial class WirelessADB : SukiWindow
     {
         _scanCts = new CancellationTokenSource();
         await ADBPairHelper.ScanmDNS(Global.serviceID, Global.password, _thisDialogManager, _scanCts.Token);
+    }
+
+    /// <summary>
+    /// 自动扫描：本机模拟器端口 + 局域网 5555 + 主网段模拟器端口，命中后直接 adb connect。
+    /// </summary>
+    private async void AutoScanClick(object sender, RoutedEventArgs args)
+    {
+        if (_lanScanning)
+        {
+            return;
+        }
+
+        _lanScanning = true;
+        AutoScanButton.IsEnabled = false;
+        _foundDevices.Clear();
+        ScanStatus.Text = GetTranslation("Home_AutoScanRunning");
+        _lanScanCts?.Dispose();
+        _lanScanCts = new CancellationTokenSource();
+        CancellationToken token = _lanScanCts.Token;
+
+        try
+        {
+            Progress<string> progress = new(text => ScanStatus.Text = text);
+            List<AdbScanResult> results = await AdbLanScanner.ScanAsync(progress, token);
+            token.ThrowIfCancellationRequested();
+
+            int connected = 0;
+            string firstAddress = string.Empty;
+            foreach (AdbScanResult result in results)
+            {
+                bool ok = result.State == AdbScanState.Connected;
+                if (ok)
+                {
+                    connected++;
+                    if (string.IsNullOrEmpty(firstAddress))
+                    {
+                        firstAddress = result.Endpoint;
+                    }
+                }
+                string state = ok ? GetTranslation("WirelessADB_Connected") : result.Message;
+                _foundDevices.Add($"{(ok ? "✔" : "✖")} {result.Endpoint}   {state}");
+            }
+
+            if (connected > 0)
+            {
+                IPAndPort.Text = firstAddress;
+                ScanStatus.Text = string.Format(GetTranslation("Home_AutoScanDone"), connected);
+                _ = await GetDevicesInfo.SetDevicesInfoLittle();
+                _thisDialogManager.CreateDialog().WithTitle(GetTranslation("Common_Succ")).OfType(NotificationType.Success).WithContent(ScanStatus.Text).Dismiss().ByClickingBackground().TryShow();
+            }
+            else if (results.Count == 0)
+            {
+                ScanStatus.Text = GetTranslation("Home_AutoScanNone");
+            }
+            else
+            {
+                ScanStatus.Text = string.Format(GetTranslation("Home_AutoScanFail"), results.Count);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // 窗口关闭或用户取消，不提示
+        }
+        catch (Exception ex)
+        {
+            ScanStatus.Text = ex.Message;
+        }
+        finally
+        {
+            _lanScanning = false;
+            AutoScanButton.IsEnabled = true;
+        }
     }
 
     private async void WConnect(object sender, RoutedEventArgs args)
