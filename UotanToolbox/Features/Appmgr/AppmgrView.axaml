@@ -8,213 +8,248 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:assets="clr-namespace:UotanToolbox.Assets;assembly=UotanToolbox"
-			 d:DesignHeight="800"
+             d:DesignHeight="800"
              d:DesignWidth="1024"
              mc:Ignorable="d"
-			 x:DataType="appmgr:AppmgrViewModel">
+             x:DataType="appmgr:AppmgrViewModel">
 
-	<UserControl.DataContext>
-		<appmgr:AppmgrViewModel />
-	</UserControl.DataContext>
-	<ScrollViewer VerticalScrollBarVisibility="Hidden">
-		<StackPanel Margin="15">
-			<StackPanel Orientation="Horizontal">
-				<suki:GlassCard Height="205" Width="464.25" HorizontalAlignment="Left" Margin="10 15" VerticalAlignment="Top">
-			<StackPanel Spacing="10">
-				<TextBlock HorizontalAlignment="Left"
-						   FontSize="15"
-						   FontWeight="DemiBold"
-						   Text="{x:Static assets:Resources.Appmgr_AppManager}" />
-				<StackPanel Orientation="Vertical" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10">
-					<StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="5">
-						<Button Width="125"
-								HorizontalAlignment="Left"
-								Padding="8"
-								Command="{Binding RunAppCommand}">
-							<TextBlock>
-								<avalonia:MaterialIcon Kind="PlayOutline" />
-								<TextBlock Text="{x:Static assets:Resources.Appmgr_Run}" />
-							</TextBlock>
-						</Button>
-						<Button Width="125"
-								HorizontalAlignment="Left"
-								Padding="8"
-								Command="{Binding ForceStopAppCommand}">
-							<TextBlock>
-								<avalonia:MaterialIcon Kind="StopCircleOutline" />
-								<TextBlock Text="{x:Static assets:Resources.Appmgr_ForceStop}" />
-							</TextBlock>
-						</Button>
-						<Button Width="125"
-								HorizontalAlignment="Left"
-								Padding="8"
-								Command="{Binding ActivateAppCommand}">
-							<TextBlock>
-								<avalonia:MaterialIcon Kind="StarFourPointsCircleOutline" />
-								<TextBlock Text="{x:Static assets:Resources.Appmgr_ActivateSwitch}" />
-							</TextBlock>
-						</Button>
-					</StackPanel>
-					<StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="5">
-						<Button Width="125"
-								HorizontalAlignment="Left"
-								Padding="8"
-								Command="{Binding DisableAppCommand}">
-							<TextBlock>
-								<avalonia:MaterialIcon Kind="Ban" />
-								<TextBlock Text="{x:Static assets:Resources.Appmgr_Disable}" />
-							</TextBlock>
-						</Button>
-						<Button Width="125"
-								HorizontalAlignment="Left"
-								Padding="8"
-								Command="{Binding EnableAppCommand}">
-							<TextBlock>
-								<avalonia:MaterialIcon Kind="Check" />
-								<TextBlock Text="{x:Static assets:Resources.Appmgr_Enable}" />
-							</TextBlock>
-						</Button>
-						
-						<Button Width="125"
-								HorizontalAlignment="Left"
-								Padding="8"
-								Command="{Binding ExtractInstallerCommand}">
-							<TextBlock>
-								<avalonia:MaterialIcon Kind="ProgressDownload" />
-								<TextBlock Text="{x:Static assets:Resources.Appmgr_ExtractApk}" />
-							</TextBlock>
-						</Button>
-					</StackPanel>
-					<StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="5">
-						<Button Width="125"
-								HorizontalAlignment="Left"
-								Padding="8"
-								Command="{Binding UninstallAppCommand}">
-							<TextBlock>
-								<avalonia:MaterialIcon Kind="DeleteOutline" />
-								<TextBlock Text="{x:Static assets:Resources.Appmgr_Uninstall}" />
-							</TextBlock>
-						</Button>
-						<Button Width="125"
-								HorizontalAlignment="Left"
-								Padding="8"
-								Command="{Binding UninstallAppWithDataCommand}">
-							<TextBlock>
-								<avalonia:MaterialIcon Kind="TrashCircleOutline" />
-								<TextBlock Text="{x:Static assets:Resources.Appmgr_KeepDataUninstall}" />
-							</TextBlock>
-						</Button>
-						<Button Width="125"
-								HorizontalAlignment="Left"
-								Padding="8"
-								Command="{Binding ClearAppCommand}">
-							<TextBlock>
-								<avalonia:MaterialIcon Kind="TrashCanOutline" />
-								<TextBlock Text="{x:Static assets:Resources.Appmgr_ClearData}" />
-							</TextBlock>
-						</Button>
-					</StackPanel>
-				</StackPanel>
-			</StackPanel>
-		</suki:GlassCard>
+  <UserControl.DataContext>
+    <appmgr:AppmgrViewModel />
+  </UserControl.DataContext>
+  <ScrollViewer VerticalScrollBarVisibility="Hidden">
+    <StackPanel Margin="15">
+      <StackPanel Orientation="Horizontal">
+        <suki:GlassCard Height="205" Width="464.25" HorizontalAlignment="Left" Margin="10 15" VerticalAlignment="Top">
+          <StackPanel Spacing="10">
+            <TextBlock HorizontalAlignment="Left"
+                       FontSize="15"
+                       FontWeight="DemiBold"
+                       Text="{x:Static assets:Resources.Appmgr_AppManager}" />
+            <StackPanel Orientation="Vertical" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10">
+              <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="5">
+                <Button Width="125"
+                        HorizontalAlignment="Left"
+                        Padding="8"
+                        Command="{Binding RunAppCommand}">
+                  <TextBlock>
+                    <avalonia:MaterialIcon Kind="PlayOutline" />
+                    <TextBlock Text="{x:Static assets:Resources.Appmgr_Run}" />
+                  </TextBlock>
+                </Button>
+                <Button Width="125"
+                        HorizontalAlignment="Left"
+                        Padding="8"
+                        Command="{Binding ForceStopAppCommand}">
+                  <TextBlock>
+                    <avalonia:MaterialIcon Kind="StopCircleOutline" />
+                    <TextBlock Text="{x:Static assets:Resources.Appmgr_ForceStop}" />
+                  </TextBlock>
+                </Button>
+                <Button Width="125"
+                        HorizontalAlignment="Left"
+                        Padding="8"
+                        Command="{Binding ActivateAppCommand}">
+                  <TextBlock>
+                    <avalonia:MaterialIcon Kind="StarFourPointsCircleOutline" />
+                    <TextBlock Text="{x:Static assets:Resources.Appmgr_ActivateSwitch}" />
+                  </TextBlock>
+                </Button>
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="5">
+                <Button Width="125"
+                        HorizontalAlignment="Left"
+                        Padding="8"
+                        Command="{Binding DisableAppCommand}">
+                  <TextBlock>
+                    <avalonia:MaterialIcon Kind="Ban" />
+                    <TextBlock Text="{x:Static assets:Resources.Appmgr_Disable}" />
+                  </TextBlock>
+                </Button>
+                <Button Width="125"
+                        HorizontalAlignment="Left"
+                        Padding="8"
+                        Command="{Binding EnableAppCommand}">
+                  <TextBlock>
+                    <avalonia:MaterialIcon Kind="Check" />
+                    <TextBlock Text="{x:Static assets:Resources.Appmgr_Enable}" />
+                  </TextBlock>
+                </Button>
+                <Button Width="125"
+                        HorizontalAlignment="Left"
+                        Padding="8"
+                        Command="{Binding ExtractInstallerCommand}">
+                  <TextBlock>
+                    <avalonia:MaterialIcon Kind="ProgressDownload" />
+                    <TextBlock Text="{x:Static assets:Resources.Appmgr_ExtractApk}" />
+                  </TextBlock>
+                </Button>
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="5">
+                <Button Width="125"
+                        HorizontalAlignment="Left"
+                        Padding="8"
+                        Command="{Binding UninstallAppCommand}">
+                  <TextBlock>
+                    <avalonia:MaterialIcon Kind="DeleteOutline" />
+                    <TextBlock Text="{x:Static assets:Resources.Appmgr_Uninstall}" />
+                  </TextBlock>
+                </Button>
+                <Button Width="125"
+                        HorizontalAlignment="Left"
+                        Padding="8"
+                        Command="{Binding UninstallAppWithDataCommand}">
+                  <TextBlock>
+                    <avalonia:MaterialIcon Kind="TrashCircleOutline" />
+                    <TextBlock Text="{x:Static assets:Resources.Appmgr_KeepDataUninstall}" />
+                  </TextBlock>
+                </Button>
+                <Button Width="125"
+                        HorizontalAlignment="Left"
+                        Padding="8"
+                        Command="{Binding ClearAppCommand}">
+                  <TextBlock>
+                    <avalonia:MaterialIcon Kind="TrashCanOutline" />
+                    <TextBlock Text="{x:Static assets:Resources.Appmgr_ClearData}" />
+                  </TextBlock>
+                </Button>
+              </StackPanel>
+            </StackPanel>
+          </StackPanel>
+        </suki:GlassCard>
 
-		<Grid Margin="20 15 13 15">
-			<suki:GlassCard Width="464.25"
-							Height="205"
-							VerticalAlignment="Top">
-				<Grid>
-					<suki:BusyArea Name="BusyConnection"
-									BusyText="{x:Static assets:Resources.Appmgr_Installing}"
-									IsBusy="{Binding IsInstalling}">
-						<StackPanel>
-							<TextBlock HorizontalAlignment="Left"
-								   FontSize="15"
-								   FontWeight="DemiBold"
-								   Text="{x:Static assets:Resources.Appmgr_InstallApp}" />
-							<StackPanel Margin="0,15,0,0" Orientation="Horizontal">
-								<TextBlock Width="65"
-										   Margin="8,0,0,0"
-										   VerticalAlignment="Center"
-										   FontSize="13"
-										   Text="{x:Static assets:Resources.Appmgr_ApkFile}" />
-								<TextBox Width="250" Name="ApkFile" Text="{Binding ApkFile, Mode=TwoWay}"/>
-								<Button Height="35"
-										Padding="10,0,10,0"
-										Click ="OpenApkFile"
-										Content="{x:Static assets:Resources.Common_ChooseFile}">
-								</Button>
-							</StackPanel>
-							<Button Name="ButtonSignIn"
-									Width="150"
-									Height="40"
-									Margin="0,35,0,0"
-									HorizontalAlignment="Center"
-									VerticalAlignment="Bottom"
-									theme:ButtonExtensions.ShowProgress="{Binding IsInstalling}"
-									Classes="Flat Rounded"
-									Command="{Binding InstallApkCommand}"
-									FontWeight="DemiBold"
-									Content="{x:Static assets:Resources.Appmgr_StartInstalling}" />
-						</StackPanel>
-					</suki:BusyArea>
-				</Grid>
-			</suki:GlassCard>
-		</Grid>
-			</StackPanel>
-			<StackPanel>
-				<suki:GlassCard Classes="Card"
-						Margin="10 15"
-						Width="960"
-						Height="510">
-			<suki:BusyArea BusyText="{x:Static assets:Resources.Appmgr_Fetching}"
-						   IsBusy="{Binding IsBusy}">
-				<ScrollViewer>
-					<WrapPanel theme:WrapPanelExtensions.AnimatedScroll="True"
-							   Orientation="Vertical">
-						<DockPanel Width="900">
-							<Button Width="135"
-									Height="40"
-									Command="{Binding ConnectCommand}"
-									FontWeight="DemiBold"
-									DockPanel.Dock="Left"
-									Content="{x:Static assets:Resources.Appmgr_FetchApplicationList}">
-							</Button>
-							<TextBox Height="40" Width="300" Margin="145 0 0 0" Watermark="{Binding SBoxWater, Mode=TwoWay}" Text="{Binding Search, Mode=TwoWay}" IsEnabled="{Binding SBoxEnabled, Mode=TwoWay}"></TextBox>
-							<StackPanel DockPanel.Dock="Right" HorizontalAlignment="Right" VerticalAlignment="Center" Orientation="Horizontal" Spacing="20">
-								<TextBlock Classes="h4" Text="{x:Static assets:Resources.Appmgr_DisplaySystemApp}"></TextBlock>
-								<ToggleSwitch IsChecked="{Binding IsSystemAppDisplayed}"/>
-							</StackPanel>
-						</DockPanel>
-						<TextBlock Text="{x:Static assets:Resources.Appmgr_ApplicationListHasntBeenFetched}" Classes="h4" Margin="15,15,15,15"
-								   IsVisible="{Binding !HasItems}" HorizontalAlignment="Left"/>
-						<ItemsControl ItemsSource="{Binding Applications}">
-							<ItemsControl.ItemsPanel>
-								<ItemsPanelTemplate>
-									<VirtualizingStackPanel Orientation="Vertical" />
-								</ItemsPanelTemplate>
-							</ItemsControl.ItemsPanel>
-							<ItemsControl.ItemTemplate>
-							 <DataTemplate>
-							  <suki:GlassCard Width="890" Margin="0,10,10,0">
-							   <StackPanel Orientation="Vertical" Spacing="5">
-							    <StackPanel Orientation="Horizontal" HorizontalAlignment="Stretch" Margin="0">
-							     <RadioButton GroupName="ApplicationSelection" HorizontalAlignment="Right" IsChecked="{Binding IsSelected, Mode=TwoWay}" />
-							     <TextBlock FontSize="15" FontWeight="DemiBold" Text="{Binding DisplayName}" HorizontalAlignment="Left" />
-							     <TextBlock FontSize="11" FontWeight="DemiBold" Margin="10,0,0,0" VerticalAlignment="Center" Text="{Binding EnabledState}" />
-							    </StackPanel>
-							    <Button Theme="{StaticResource ToolboxButtonFile}" FontSize="15" FontWeight="DemiBold" Content="{Binding Name}" HorizontalAlignment="Left" Click="CopyButton_OnClick"/>
-							    <TextBlock FontSize="12" Text="{Binding OtherInfo}" />
-							    <Button Classes="Hyperlink" Foreground="White" FontSize="12" Content="{x:Static assets:Resources.Appmgr_Uninstall}" Click="UninstallButton_Click" HorizontalAlignment="Right"/>
-							   </StackPanel>
-							  </suki:GlassCard>
-							 </DataTemplate>
-							</ItemsControl.ItemTemplate>
-						</ItemsControl>
-					</WrapPanel>
-				</ScrollViewer>
-			</suki:BusyArea>
-		</suki:GlassCard>
-			</StackPanel>
-		</StackPanel>
-	</ScrollViewer>
+        <Grid Margin="20 15 13 15">
+          <suki:GlassCard Width="464.25"
+                          Height="205"
+                          VerticalAlignment="Top">
+            <Grid>
+              <suki:BusyArea Name="BusyConnection"
+                             BusyText="{x:Static assets:Resources.Appmgr_Installing}"
+                             IsBusy="{Binding IsInstalling}">
+                <StackPanel>
+                  <TextBlock HorizontalAlignment="Left"
+                             FontSize="15"
+                             FontWeight="DemiBold"
+                             Text="{x:Static assets:Resources.Appmgr_InstallApp}" />
+                  <StackPanel Margin="0,15,0,0" Orientation="Horizontal">
+                    <TextBlock Width="65"
+                               Margin="8,0,0,0"
+                               VerticalAlignment="Center"
+                               FontSize="13"
+                               Text="{x:Static assets:Resources.Appmgr_ApkFile}" />
+                    <TextBox Width="250" Name="ApkFile" Text="{Binding ApkFile, Mode=TwoWay}"/>
+                    <Button Height="35"
+                            Padding="10,0,10,0"
+                            Click ="OpenApkFile"
+                            Content="{x:Static assets:Resources.Common_ChooseFile}">
+                    </Button>
+                  </StackPanel>
+                  <Button Name="ButtonSignIn"
+                          Width="150"
+                          Height="40"
+                          Margin="0,35,0,0"
+                          HorizontalAlignment="Center"
+                          VerticalAlignment="Bottom"
+                          theme:ButtonExtensions.ShowProgress="{Binding IsInstalling}"
+                          Classes="Flat Rounded"
+                          Command="{Binding InstallApkCommand}"
+                          FontWeight="DemiBold"
+                          Content="{x:Static assets:Resources.Appmgr_StartInstalling}" />
+                </StackPanel>
+              </suki:BusyArea>
+            </Grid>
+          </suki:GlassCard>
+        </Grid>
+      </StackPanel>
+      <StackPanel>
+        <suki:GlassCard Classes="Card"
+                        Margin="10 15"
+                        Width="960"
+                        Height="540">
+          <suki:BusyArea BusyText="{x:Static assets:Resources.Appmgr_Fetching}"
+                         IsBusy="{Binding IsBusy}">
+            <ScrollViewer>
+              <WrapPanel theme:WrapPanelExtensions.AnimatedScroll="True"
+                         Orientation="Vertical">
+                <StackPanel Width="900" Spacing="8">
+                  <DockPanel Width="900">
+                    <Button Width="135"
+                            Height="40"
+                            Command="{Binding ConnectCommand}"
+                            FontWeight="DemiBold"
+                            DockPanel.Dock="Left"
+                            Content="{x:Static assets:Resources.Appmgr_FetchApplicationList}">
+                    </Button>
+                    <TextBox Height="40" Width="300" Margin="145 0 0 0" Watermark="{Binding SBoxWater, Mode=TwoWay}" Text="{Binding Search, Mode=TwoWay}" IsEnabled="{Binding SBoxEnabled, Mode=TwoWay}"></TextBox>
+                    <StackPanel DockPanel.Dock="Right" HorizontalAlignment="Right" VerticalAlignment="Center" Orientation="Horizontal" Spacing="20">
+                      <TextBlock Classes="h4" Text="{x:Static assets:Resources.Appmgr_DisplaySystemApp}"></TextBlock>
+                      <ToggleSwitch IsChecked="{Binding IsSystemAppDisplayed}"/>
+                    </StackPanel>
+                  </DockPanel>
+                  <DockPanel Width="900">
+                    <CheckBox DockPanel.Dock="Left"
+                              VerticalAlignment="Center"
+                              FontSize="13"
+                              IsChecked="{Binding IsSelectAll, Mode=TwoWay}"
+                              Content="{x:Static assets:Resources.Appmgr_SelectAll}" />
+                    <TextBlock DockPanel.Dock="Left"
+                               Margin="12,0,0,0"
+                               VerticalAlignment="Center"
+                               FontSize="12"
+                               Opacity="0.8"
+                               Text="{Binding SelectedCountText}" />
+                    <StackPanel DockPanel.Dock="Right"
+                                HorizontalAlignment="Right"
+                                Orientation="Horizontal"
+                                Spacing="10">
+                      <Button Height="35"
+                              Padding="10,0,10,0"
+                              Command="{Binding BatchExtractCommand}">
+                        <TextBlock>
+                          <avalonia:MaterialIcon Kind="FolderDownloadOutline" />
+                          <TextBlock Text="{x:Static assets:Resources.Appmgr_BatchExport}" />
+                        </TextBlock>
+                      </Button>
+                      <Button Height="35"
+                              Padding="10,0,10,0"
+                              Command="{Binding BatchInstallCommand}">
+                        <TextBlock>
+                          <avalonia:MaterialIcon Kind="Download" />
+                          <TextBlock Text="{x:Static assets:Resources.Appmgr_BatchInstall}" />
+                        </TextBlock>
+                      </Button>
+                    </StackPanel>
+                  </DockPanel>
+                </StackPanel>
+                <TextBlock Text="{x:Static assets:Resources.Appmgr_ApplicationListHasntBeenFetched}" Classes="h4" Margin="15,15,15,15"
+                           IsVisible="{Binding !HasItems}" HorizontalAlignment="Left"/>
+                <ItemsControl ItemsSource="{Binding Applications}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <VirtualizingStackPanel Orientation="Vertical" />
+                    </ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <suki:GlassCard Width="890" Margin="0,10,10,0">
+                        <StackPanel Orientation="Vertical" Spacing="5">
+                          <StackPanel Orientation="Horizontal" HorizontalAlignment="Stretch" Margin="0">
+                            <CheckBox HorizontalAlignment="Right" IsChecked="{Binding IsSelected, Mode=TwoWay}" />
+                            <TextBlock FontSize="15" FontWeight="DemiBold" Text="{Binding DisplayName}" HorizontalAlignment="Left" />
+                            <TextBlock FontSize="11" FontWeight="DemiBold" Margin="10,0,0,0" VerticalAlignment="Center" Text="{Binding EnabledState}" />
+                          </StackPanel>
+                          <Button Theme="{StaticResource ToolboxButtonFile}" FontSize="15" FontWeight="DemiBold" Content="{Binding Name}" HorizontalAlignment="Left" Click="CopyButton_OnClick"/>
+                          <TextBlock FontSize="12" Text="{Binding OtherInfo}" />
+                          <Button Classes="Hyperlink" Foreground="White" FontSize="12" Content="{x:Static assets:Resources.Appmgr_Uninstall}" Click="UninstallButton_Click" HorizontalAlignment="Right"/>
+                        </StackPanel>
+                      </suki:GlassCard>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </WrapPanel>
+            </ScrollViewer>
+          </suki:BusyArea>
+        </suki:GlassCard>
+      </StackPanel>
+    </StackPanel>
+  </ScrollViewer>
 </UserControl>
