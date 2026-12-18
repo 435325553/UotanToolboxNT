@@ -10,6 +10,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
+using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -131,7 +132,16 @@ public partial class WirelessADB : SukiWindow
         try
         {
             Progress<string> progress = new(text => ScanStatus.Text = text);
-            List<AdbScanResult> results = await AdbLanScanner.ScanAsync(progress, token);
+            // 每连上一台就立刻显示，不用等全部扫完
+            Progress<AdbScanResult> liveResults = new(result =>
+            {
+                if (result.State == AdbScanState.Connected &&
+                    !_foundDevices.Any(item => item.Contains(result.Endpoint, StringComparison.Ordinal)))
+                {
+                    _foundDevices.Add($"✔ {result.Endpoint}   {GetTranslation("WirelessADB_Connected")}");
+                }
+            });
+            List<AdbScanResult> results = await AdbLanScanner.ScanAsync(progress, token, liveResults);
             token.ThrowIfCancellationRequested();
 
             int connected = 0;
@@ -148,7 +158,11 @@ public partial class WirelessADB : SukiWindow
                     }
                 }
                 string state = ok ? GetTranslation("WirelessADB_Connected") : result.Message;
-                _foundDevices.Add($"{(ok ? "✔" : "✖")} {result.Endpoint}   {state}");
+                string line = $"{(ok ? "✔" : "✖")} {result.Endpoint}   {state}";
+                if (!_foundDevices.Any(item => item.Contains(result.Endpoint, StringComparison.Ordinal)))
+                {
+                    _foundDevices.Add(line);
+                }
             }
 
             if (connected > 0)
