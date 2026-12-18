@@ -1,3 +1,12 @@
+> ### ⚠️ 本仓库是第三方修改分支，不是官方版本
+>
+> - **原作者 / 上游项目**：[**Uotan-Dev / UotanToolboxNT**](https://github.com/Uotan-Dev/UotanToolboxNT)（柚坛工具箱 NT，作者 刘蕤豪，柚坛社区 Uotan Project）
+> - 项目官网：https://toolbox.uotan.cn/ ｜ 社区：https://www.uotan.cn/
+> - 本分支基于官方 **3.7.2** 源码，版本号改为 **3.7.3**，只做了两处改动：
+>   1. 修复无线 ADB 下 Scrcpy 录屏文件只有 0 字节（设备 ID 里的冒号被 Windows 当成 NTFS 备用数据流）；
+>   2. 首页「无线连接」新增局域网 5555 与模拟器默认端口的自动搜索并自动连接。
+> - 改动明细见 [CHANGELOG-3.7.3.md](CHANGELOG-3.7.3.md)，一并遵循上游的 **GPL-3.0** 许可证，版权归原作者所有；若要反馈上游 Bug 请到 [官方 Issues](https://github.com/Uotan-Dev/UotanToolboxNT/issues)。
+
 <a href="https://github.com/Uotan-Dev/UotanToolboxNT/blob/main/README-EN.md">Go to English version</a>
 
 <div id="header" align="center">
