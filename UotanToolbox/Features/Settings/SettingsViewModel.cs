@@ -177,28 +177,17 @@ public partial class SettingsViewModel : MainPageBase
     {
         try
         {
-            using HttpClient client = new HttpClient();
-            // 更新源改成本项目自己的 GitHub Release（原实现读官方 toolbox.uotan.cn，且只比较版本字符串是否相等）
-            client.DefaultRequestHeaders.Add("Accept", "application/vnd.github+json");
-            client.DefaultRequestHeaders.UserAgent.ParseAdd("UotanToolboxNT-UpdateChecker");
-            client.Timeout = TimeSpan.FromSeconds(20);
-
-            using HttpResponseMessage response = await client.GetAsync("https://api.github.com/repos/435325553/UotanToolboxNT/releases/latest");
-            _ = response.EnsureSuccessStatusCode();
-            string responseBody = await response.Content.ReadAsStringAsync();
-
-            dynamic convertedBody = JsonConvert.DeserializeObject<dynamic>(responseBody) ?? throw new InvalidOperationException("empty response");
-            string latestVersion = (string?)convertedBody.tag_name ?? string.Empty;
-            string releaseContent = convertedBody.body == null ? string.Empty : (string)convertedBody.body;
-            string releaseUrl = (string?)convertedBody.html_url ?? "https://github.com/435325553/UotanToolboxNT/releases";
-
-            if (IsNewerVersion(latestVersion, Global.currentVersion))
+            UpdateReleaseInfo? latest = await UpdateChecker.GetLatestAsync();
+            if (latest != null && latest.IsNewerThanCurrent)
             {
+                string content = string.IsNullOrWhiteSpace(latest.Version)
+                    ? latest.Body
+                    : $"{latest.Version}\r\n\r\n{latest.Body}";
                 Global.MainDialogManager.CreateDialog()
                     .WithTitle(GetTranslation("Settings_NewVersionAvailable"))
-                    .WithContent(string.IsNullOrWhiteSpace(latestVersion) ? releaseContent : $"{latestVersion}\r\n\r\n{releaseContent}")
+                    .WithContent(content)
                     .OfType(NotificationType.Information)
-                    .WithActionButton(GetTranslation("ConnectionDialog_GetUpdate"), _ => UrlUtilities.OpenURL(releaseUrl), true)
+                    .WithActionButton(GetTranslation("ConnectionDialog_GetUpdate"), _ => UrlUtilities.OpenURL(latest.Url), true)
                     .WithActionButton(GetTranslation("ConnectionDialog_Cancel"), _ => { }, true)
                     .TryShow();
             }
@@ -211,31 +200,5 @@ public partial class SettingsViewModel : MainPageBase
         {
             Global.MainDialogManager.CreateDialog().OfType(NotificationType.Error).WithTitle(GetTranslation("Common_Error")).WithActionButton(GetTranslation("Common_Know"), _ => { }, true).WithContent(e.Message).TryShow();
         }
-    }
-
-    /// <summary>
-    /// 只有远端版本严格大于本地版本才算有新版本，避免出现「远端 3.7.2、本地 3.7.4 也提示更新」的情况。
-    /// </summary>
-    private static bool IsNewerVersion(string remoteVersion, string localVersion)
-    {
-        Version? remote = ParseVersion(remoteVersion);
-        Version? local = ParseVersion(localVersion);
-        return remote != null && local != null && remote > local;
-    }
-
-    private static Version? ParseVersion(string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            return null;
-        }
-
-        string text = value.Trim().TrimStart('v', 'V');
-        int cut = text.IndexOfAny(['-', '+', ' ', '\r', '\n']);
-        if (cut >= 0)
-        {
-            text = text[..cut];
-        }
-        return Version.TryParse(text, out Version? version) ? version : null;
     }
 }
