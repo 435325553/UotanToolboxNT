@@ -178,52 +178,64 @@ public partial class SettingsViewModel : MainPageBase
         try
         {
             using HttpClient client = new HttpClient();
-            string url = "https://toolbox.uotan.cn/api/list";
-            StringContent content = new StringContent("{}", System.Text.Encoding.UTF8);
-            client.DefaultRequestHeaders.Add("Accept", "application/json");
-            HttpResponseMessage response = await client.PostAsync(url, content);
+            // 更新源改成本项目自己的 GitHub Release（原实现读官方 toolbox.uotan.cn，且只比较版本字符串是否相等）
+            client.DefaultRequestHeaders.Add("Accept", "application/vnd.github+json");
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("UotanToolboxNT-UpdateChecker");
+            client.Timeout = TimeSpan.FromSeconds(20);
+
+            using HttpResponseMessage response = await client.GetAsync("https://api.github.com/repos/435325553/UotanToolboxNT/releases/latest");
             _ = response.EnsureSuccessStatusCode();
             string responseBody = await response.Content.ReadAsStringAsync();
 
-            dynamic convertedBody = JsonConvert.DeserializeObject<dynamic>(responseBody);
-            SettingsViewModel vm = new SettingsViewModel();
-            string version = convertedBody.release_version;
-            if (version.Contains("beta"))
+            dynamic convertedBody = JsonConvert.DeserializeObject<dynamic>(responseBody) ?? throw new InvalidOperationException("empty response");
+            string latestVersion = (string?)convertedBody.tag_name ?? string.Empty;
+            string releaseContent = convertedBody.body == null ? string.Empty : (string)convertedBody.body;
+            string releaseUrl = (string?)convertedBody.html_url ?? "https://github.com/435325553/UotanToolboxNT/releases";
+
+            if (IsNewerVersion(latestVersion, Global.currentVersion))
             {
-                if (convertedBody.beta_version != vm.CurrentVersion)
-                {
-                    string serializedContent = (String)JsonConvert.SerializeObject(convertedBody.beta_content).Replace("\\n", "\n");
-                    if (serializedContent.Length > 1) serializedContent = serializedContent.Substring(1, serializedContent.Length - 2);
-                    Global.MainDialogManager.CreateDialog()
+                Global.MainDialogManager.CreateDialog()
                     .WithTitle(GetTranslation("Settings_NewVersionAvailable"))
-                    .WithContent(serializedContent)
+                    .WithContent(string.IsNullOrWhiteSpace(latestVersion) ? releaseContent : $"{latestVersion}\r\n\r\n{releaseContent}")
                     .OfType(NotificationType.Information)
-                    .WithActionButton(GetTranslation("ConnectionDialog_GetUpdate"), _ => UrlUtilities.OpenURL("https://toolbox.uotan.cn"), true)
+                    .WithActionButton(GetTranslation("ConnectionDialog_GetUpdate"), _ => UrlUtilities.OpenURL(releaseUrl), true)
                     .WithActionButton(GetTranslation("ConnectionDialog_Cancel"), _ => { }, true)
                     .TryShow();
-                }
-                else Global.MainDialogManager.CreateDialog().WithTitle(GetTranslation("Common_Succ")).OfType(NotificationType.Success).WithContent(GetTranslation("Settings_UpToDate")).Dismiss().ByClickingBackground().TryShow();
             }
             else
             {
-                if (convertedBody.release_version != vm.CurrentVersion)
-                {
-                    string serializedContent = (String)JsonConvert.SerializeObject(convertedBody.release_content).Replace("\\n", "\n");
-                    if (serializedContent.Length > 1) serializedContent = serializedContent.Substring(1, serializedContent.Length - 2);
-                    Global.MainDialogManager.CreateDialog()
-                    .WithTitle(GetTranslation("Settings_NewVersionAvailable"))
-                    .WithContent(serializedContent)
-                    .OfType(NotificationType.Information)
-                    .WithActionButton(GetTranslation("ConnectionDialog_GetUpdate"), _ => UrlUtilities.OpenURL("https://toolbox.uotan.cn"), true)
-                    .WithActionButton(GetTranslation("ConnectionDialog_Cancel"), _ => { }, true)
-                    .TryShow();
-                }
-                else Global.MainDialogManager.CreateDialog().WithTitle(GetTranslation("Common_Succ")).OfType(NotificationType.Success).WithContent(GetTranslation("Settings_UpToDate")).Dismiss().ByClickingBackground().TryShow();
+                Global.MainDialogManager.CreateDialog().WithTitle(GetTranslation("Common_Succ")).OfType(NotificationType.Success).WithContent(GetTranslation("Settings_UpToDate")).Dismiss().ByClickingBackground().TryShow();
             }
         }
-        catch (HttpRequestException e)
+        catch (Exception e)
         {
             Global.MainDialogManager.CreateDialog().OfType(NotificationType.Error).WithTitle(GetTranslation("Common_Error")).WithActionButton(GetTranslation("Common_Know"), _ => { }, true).WithContent(e.Message).TryShow();
         }
+    }
+
+    /// <summary>
+    /// 只有远端版本严格大于本地版本才算有新版本，避免出现「远端 3.7.2、本地 3.7.4 也提示更新」的情况。
+    /// </summary>
+    private static bool IsNewerVersion(string remoteVersion, string localVersion)
+    {
+        Version? remote = ParseVersion(remoteVersion);
+        Version? local = ParseVersion(localVersion);
+        return remote != null && local != null && remote > local;
+    }
+
+    private static Version? ParseVersion(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        string text = value.Trim().TrimStart('v', 'V');
+        int cut = text.IndexOfAny(['-', '+', ' ', '\r', '\n']);
+        if (cut >= 0)
+        {
+            text = text[..cut];
+        }
+        return Version.TryParse(text, out Version? version) ? version : null;
     }
 }
