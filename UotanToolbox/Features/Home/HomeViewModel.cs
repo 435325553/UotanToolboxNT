@@ -80,66 +80,36 @@ public partial class HomeViewModel : MainPageBase, IDisposable
     {
         try
         {
-            using HttpClient client = new HttpClient();
-            string url = "https://toolbox.uotan.cn/api/list";
-            StringContent content = new StringContent("{}", System.Text.Encoding.UTF8);
-            client.DefaultRequestHeaders.Add("Accept", "application/json");
-            HttpResponseMessage response = await client.PostAsync(url, content);
-            _ = response.EnsureSuccessStatusCode();
-            string responseBody = await response.Content.ReadAsStringAsync();
-
-            dynamic convertedBody = JsonConvert.DeserializeObject<dynamic>(responseBody);
-            SettingsViewModel vm = new SettingsViewModel();
-            string version = convertedBody.release_version;
-
-
-
-            if (version.Contains("beta"))
+            UpdateReleaseInfo? latest = await UpdateChecker.GetLatestAsync();
+            if (latest == null || !latest.IsNewerThanCurrent)
             {
-                if (convertedBody.beta_version != vm.CurrentVersion)
-                {
-                    string serializedContent = (String)JsonConvert.SerializeObject(convertedBody.beta_content).Replace("\\n", "\n");
-                    if (serializedContent.Length > 1) serializedContent = serializedContent.Substring(1, serializedContent.Length - 2);
-                    Global.MainToastManager.CreateToast()
-                          .OfType(NotificationType.Information)
-                          .WithTitle(GetTranslation("Settings_NewVersionAvailable"))
-                          .WithContent(GetTranslation("ConnectionDialog_Updates"))
-                          .WithActionButton(GetTranslation("ConnectionDialog_ViewUpdates"), _ =>
-                              Global.MainDialogManager.CreateDialog()
-                                    .WithTitle(GetTranslation("Settings_NewVersionAvailable"))
-                                    .WithContent(serializedContent)
-                                    .OfType(NotificationType.Information)
-                                    .WithActionButton(GetTranslation("ConnectionDialog_GetUpdate"), _ => UrlUtilities.OpenURL("https://toolbox.uotan.cn"), true)
-                                    .WithActionButton(GetTranslation("ConnectionDialog_Cancel"), _ => { }, true)
-                                    .TryShow(), true)
-                          .WithActionButton(GetTranslation("ConnectionDialog_Cancel"), _ => { }, true)
-                          .Queue();
-                }
+                return;
             }
-            else
-            {
-                if (convertedBody.release_version != vm.CurrentVersion)
-                {
-                    string serializedContent = (String)JsonConvert.SerializeObject(convertedBody.release_content).Replace("\\n", "\n");
-                    if (serializedContent.Length > 1) serializedContent = serializedContent.Substring(1, serializedContent.Length - 2);
-                    Global.MainToastManager.CreateToast()
-                          .OfType(NotificationType.Information)
-                          .WithTitle(GetTranslation("Settings_NewVersionAvailable"))
-                          .WithContent(GetTranslation("ConnectionDialog_Updates"))
-                          .WithActionButton(GetTranslation("ConnectionDialog_ViewUpdates"), _ =>
-                              Global.MainDialogManager.CreateDialog()
-                                    .WithTitle(GetTranslation("Settings_NewVersionAvailable"))
-                                    .WithContent(serializedContent)
-                                    .OfType(NotificationType.Information)
-                                    .WithActionButton(GetTranslation("ConnectionDialog_GetUpdate"), _ => UrlUtilities.OpenURL("https://toolbox.uotan.cn"), true)
-                                    .WithActionButton(GetTranslation("ConnectionDialog_Cancel"), _ => { }, true)
-                                    .TryShow(), true)
-                          .WithActionButton(GetTranslation("ConnectionDialog_Cancel"), _ => { }, true)
-                          .Queue();
-                }
-            }
+
+            string content = string.IsNullOrWhiteSpace(latest.Version)
+                ? latest.Body
+                : $"{latest.Version}\r\n\r\n{latest.Body}";
+            string releaseUrl = latest.Url;
+
+            Global.MainToastManager.CreateToast()
+                  .OfType(NotificationType.Information)
+                  .WithTitle(GetTranslation("Settings_NewVersionAvailable"))
+                  .WithContent(GetTranslation("ConnectionDialog_Updates"))
+                  .WithActionButton(GetTranslation("ConnectionDialog_ViewUpdates"), _ =>
+                      Global.MainDialogManager.CreateDialog()
+                            .WithTitle(GetTranslation("Settings_NewVersionAvailable"))
+                            .WithContent(content)
+                            .OfType(NotificationType.Information)
+                            .WithActionButton(GetTranslation("ConnectionDialog_GetUpdate"), _ => UrlUtilities.OpenURL(releaseUrl), true)
+                            .WithActionButton(GetTranslation("ConnectionDialog_Cancel"), _ => { }, true)
+                            .TryShow(), true)
+                  .WithActionButton(GetTranslation("ConnectionDialog_Cancel"), _ => { }, true)
+                  .Queue();
         }
-        catch (HttpRequestException e) { }
+        catch
+        {
+            // 启动时的自动检查不打扰用户：网络不可用、被限流等一律忽略。
+        }
     }
 
     public async Task CheckDeviceList()
