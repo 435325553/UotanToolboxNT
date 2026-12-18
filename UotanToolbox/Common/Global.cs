@@ -36,7 +36,7 @@ namespace UotanToolbox.Common
         public static string sdhtable = "";
         public static string emmcrom = "";
         //工具箱版本
-        public static string currentVersion = "3.7.6";
+        public static string currentVersion = "3.7.7";
         public static bool isLightThemeChanged = false;
         //主页的Dialog
         public static ISukiDialogManager MainDialogManager = null!;
@@ -130,4 +130,5 @@ namespace UotanToolbox.Common
     }
 
 }
+
 
