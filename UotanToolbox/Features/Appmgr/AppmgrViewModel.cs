@@ -31,8 +31,21 @@ public partial class AppmgrViewModel : MainPageBase
     private string _search = string.Empty;
     [ObservableProperty]
     private string _sBoxWater = GetTranslation("Appmgr_SearchApp");
+    [ObservableProperty]
+    private bool _isSelectAll;
+    [ObservableProperty]
+    private string _selectedCountText = string.Empty;
     ApplicationInfo[] allApplicationInfos = [];
     List<ApplicationInfo> applicationInfos = [];
+
+    /// <summary>批量勾选/取消勾选时置位，避免每个条目回写 IsSelected 都把状态再算一遍。</summary>
+    private bool _syncingSelection;
+
+    private static readonly FilePickerFileType ApkPickerType = new("APP File")
+    {
+        Patterns = ["*.apk", "*.hap"],
+        AppleUniformTypeIdentifiers = ["*.apk", "*.hap"]
+    };
 
     private static string GetTranslation(string key)
     {
@@ -69,6 +82,65 @@ public partial class AppmgrViewModel : MainPageBase
     }
 
     private static readonly char[] separatorArray = ['\r', '\n'];
+
+    partial void OnApplicationsChanged(ObservableCollection<ApplicationInfo> value)
+    {
+        if (value != null)
+        {
+            foreach (ApplicationInfo app in value)
+            {
+                app.PropertyChanged -= OnApplicationPropertyChanged;
+                app.PropertyChanged += OnApplicationPropertyChanged;
+            }
+        }
+        RefreshSelectionState();
+    }
+
+    private void OnApplicationPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(ApplicationInfo.IsSelected) && !_syncingSelection)
+        {
+            RefreshSelectionState();
+        }
+    }
+
+    partial void OnIsSelectAllChanged(bool value)
+    {
+        if (_syncingSelection)
+        {
+            return;
+        }
+
+        _syncingSelection = true;
+        if (Applications != null)
+        {
+            foreach (ApplicationInfo app in Applications)
+            {
+                app.IsSelected = value;
+            }
+        }
+        _syncingSelection = false;
+        RefreshSelectionState();
+    }
+
+    private void RefreshSelectionState()
+    {
+        int total = Applications?.Count ?? 0;
+        int selected = Applications?.Count(app => app.IsSelected) ?? 0;
+        SelectedCountText = string.Format(GetTranslation("Appmgr_SelectedCount"), selected);
+        bool all = total > 0 && selected == total;
+        if (IsSelectAll != all)
+        {
+            _syncingSelection = true;
+            IsSelectAll = all;
+            _syncingSelection = false;
+        }
+    }
+
+    private List<ApplicationInfo> SelectedApplications()
+    {
+        return Applications == null ? [] : [.. Applications.Where(app => app.IsSelected)];
+    }
 
     public static string? ExtractPackageName(string line)
     {
@@ -233,6 +305,7 @@ public partial class AppmgrViewModel : MainPageBase
     public async Task InstallApk()
     {
         IsInstalling = true;
+        int okCount = 0, failCount = 0;
         if (await GetDevicesInfo.SetDevicesInfoLittle())
         {
             if (!string.IsNullOrEmpty(ApkFile))
@@ -246,6 +319,14 @@ public partial class AppmgrViewModel : MainPageBase
                         if (!string.IsNullOrEmpty(fileArray[i]))
                         {
                             string output = await FeaturesHelper.AdbCmd(Global.thisdevice, $"install -r \"{fileArray[i]}\"");
+                            if (output.Contains("Success", StringComparison.OrdinalIgnoreCase))
+                            {
+                                okCount++;
+                            }
+                            else
+                            {
+                                failCount++;
+                            }
                             _ = output.Contains("Success")
                                 ? Global.MainToastManager.CreateToast()
                                                          .WithTitle(GetTranslation("Common_Succ"))
@@ -288,6 +369,7 @@ public partial class AppmgrViewModel : MainPageBase
                                 string output = await FeaturesHelper.HdcCmd(Global.thisdevice, hdcCommand);
                                 if (output.Contains("successfully"))
                                 {
+                                    okCount++;
                                     Global.MainToastManager.CreateToast()
                                                          .WithTitle(GetTranslation("Common_Succ"))
                                                          .WithContent(GetTranslation("Common_InstallSuccess"))
@@ -298,6 +380,7 @@ public partial class AppmgrViewModel : MainPageBase
                                 }
                                 else
                                 {
+                                    failCount++;
                                     // Keep the hdc call and its raw output in the error dialog
                                     // so installation failures can be diagnosed (hdc prints
                                     // error reason to stdout/stderr).
@@ -308,6 +391,7 @@ public partial class AppmgrViewModel : MainPageBase
                             }
                             catch (Exception ex)
                             {
+                                failCount++;
                                 ShowErrorDialog(
                                     GetTranslation("Common_InstallFailed"),
                                     BuildHdcInstallDetails(
@@ -352,6 +436,18 @@ public partial class AppmgrViewModel : MainPageBase
                                     .WithContent(GetTranslation("Common_NotConnected"))
                                     .Dismiss().ByClickingBackground()
                                     .TryShow();
+        }
+        int totalFiles = ApkFile.Split("|||", StringSplitOptions.RemoveEmptyEntries).Length;
+        if (totalFiles > 1)
+        {
+            string summary = string.Format(GetTranslation("Appmgr_BatchInstallResult"), okCount, failCount);
+            Global.MainToastManager.CreateToast()
+                                   .WithTitle(failCount == 0 ? GetTranslation("Common_Succ") : GetTranslation("Common_Warn"))
+                                   .WithContent(summary)
+                                   .OfType(failCount == 0 ? NotificationType.Success : NotificationType.Warning)
+                                   .Dismiss().ByClicking()
+                                   .Dismiss().After(TimeSpan.FromSeconds(5))
+                                   .Queue();
         }
         IsInstalling = false;
     }
@@ -729,6 +825,195 @@ public partial class AppmgrViewModel : MainPageBase
         char[] invalid = Path.GetInvalidFileNameChars();
         string cleaned = string.Join("_", name.Split(invalid)).Trim();
         return cleaned;
+    }
+
+    /// <summary>
+    /// 把某个包的全部 APK（含 split）拉取到目标目录，返回 (成功文件数, 失败文件数)。
+    /// </summary>
+    private async Task<(int Pulled, int Failed)> ExportApkFilesAsync(string packageName, string? displayName, string targetDir)
+    {
+        string pathOutput = await FeaturesHelper.AdbCmd(Global.thisdevice, $"shell pm path {packageName}");
+        if (string.IsNullOrWhiteSpace(pathOutput) ||
+            pathOutput.Contains("Package not found", StringComparison.OrdinalIgnoreCase) ||
+            pathOutput.Contains("Unknown package", StringComparison.OrdinalIgnoreCase))
+        {
+            return (0, 1);
+        }
+
+        string friendlyName = SanitizeFileName(displayName);
+        if (string.IsNullOrWhiteSpace(friendlyName) || string.Equals(friendlyName, "package", StringComparison.OrdinalIgnoreCase))
+        {
+            friendlyName = SanitizeFileName(packageName);
+        }
+        if (string.IsNullOrWhiteSpace(friendlyName))
+        {
+            friendlyName = "app";
+        }
+
+        string[] apkPaths = pathOutput.Split(separatorArray, StringSplitOptions.RemoveEmptyEntries);
+        int pulled = 0, failed = 0;
+        foreach (string rawPath in apkPaths)
+        {
+            string trimmed = rawPath.Trim();
+            if (string.IsNullOrWhiteSpace(trimmed))
+            {
+                continue;
+            }
+            string onDevicePath = trimmed[(trimmed.IndexOf(':') + 1)..].Trim();
+            if (string.IsNullOrWhiteSpace(onDevicePath))
+            {
+                continue;
+            }
+
+            string originalName = Path.GetFileName(onDevicePath);
+            string extension = Path.GetExtension(originalName);
+            if (string.IsNullOrEmpty(extension))
+            {
+                extension = ".apk";
+            }
+            string newName = apkPaths.Length == 1
+                ? $"{friendlyName}{extension}"
+                : $"{friendlyName}_{Path.GetFileNameWithoutExtension(originalName)}{extension}";
+            string destPath = Path.Combine(targetDir, newName);
+
+            string pullOutput = await FeaturesHelper.AdbCmd(Global.thisdevice, $"pull \"{onDevicePath}\" \"{destPath}\"");
+            bool ok = pullOutput.Contains("1 file pulled", StringComparison.OrdinalIgnoreCase) ||
+                      pullOutput.Contains("bytes in", StringComparison.OrdinalIgnoreCase) ||
+                      pullOutput.Contains("file pulled", StringComparison.OrdinalIgnoreCase);
+            if (ok && File.Exists(destPath))
+            {
+                pulled++;
+            }
+            else
+            {
+                failed++;
+            }
+        }
+        return (pulled, failed);
+    }
+
+    /// <summary>批量导出：把勾选的每个应用的安装包按应用名分目录拉到指定文件夹。</summary>
+    [RelayCommand]
+    public async Task BatchExtract()
+    {
+        List<ApplicationInfo> selected = SelectedApplications();
+        if (selected.Count == 0)
+        {
+            ShowErrorDialog(GetTranslation("Appmgr_AppIsNotSelected"));
+            return;
+        }
+        if (!await GetDevicesInfo.SetDevicesInfoLittle())
+        {
+            ShowErrorDialog(GetTranslation("Common_NotConnected"));
+            return;
+        }
+
+        MainViewModel sukiViewModel = GlobalData.MainViewModelInstance;
+        if (sukiViewModel.Status != GetTranslation("Home_Android"))
+        {
+            ShowErrorDialog(GetTranslation("Common_OpenADB"));
+            return;
+        }
+
+        string? targetDir = await PickExtractFolderAsync();
+        if (string.IsNullOrEmpty(targetDir))
+        {
+            return;
+        }
+
+        IsBusy = true;
+        int success = 0, failed = 0;
+        try
+        {
+            foreach (ApplicationInfo app in selected)
+            {
+                string folderName = SanitizeFileName(string.IsNullOrWhiteSpace(app.DisplayName) ? app.Name : app.DisplayName);
+                if (string.IsNullOrWhiteSpace(folderName))
+                {
+                    folderName = SanitizeFileName(app.Name);
+                }
+                if (string.IsNullOrWhiteSpace(folderName))
+                {
+                    folderName = "app";
+                }
+
+                string appDir = Path.Combine(targetDir, folderName);
+                try
+                {
+                    _ = Directory.CreateDirectory(appDir);
+                }
+                catch
+                {
+                    appDir = targetDir;
+                }
+
+                (int pulled, int failedFiles) = await ExportApkFilesAsync(app.Name, app.DisplayName, appDir);
+                if (pulled > 0 && failedFiles == 0)
+                {
+                    success++;
+                }
+                else
+                {
+                    failed++;
+                }
+            }
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+
+        string result = string.Format(GetTranslation("Appmgr_BatchExportResult"), success, failed);
+        Global.MainToastManager.CreateToast()
+                               .WithTitle(failed == 0 ? GetTranslation("Common_Succ") : GetTranslation("Common_Warn"))
+                               .WithContent(result)
+                               .OfType(failed == 0 ? NotificationType.Success : NotificationType.Warning)
+                               .Dismiss().ByClicking()
+                               .Dismiss().After(TimeSpan.FromSeconds(5))
+                               .Queue();
+    }
+
+    /// <summary>批量安装：一次选择多个 APK/HAP，交给现有安装流程逐个安装。</summary>
+    [RelayCommand]
+    public async Task BatchInstall()
+    {
+        if (!await GetDevicesInfo.SetDevicesInfoLittle())
+        {
+            ShowErrorDialog(GetTranslation("Common_NotConnected"));
+            return;
+        }
+
+        Avalonia.Controls.TopLevel? topLevel = (Avalonia.Application.Current?.ApplicationLifetime
+            as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?.MainWindow;
+        if (topLevel == null)
+        {
+            return;
+        }
+
+        IReadOnlyList<IStorageFile> files = await topLevel.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = GetTranslation("Appmgr_SelectApkFiles"),
+            AllowMultiple = true,
+            FileTypeFilter = [ApkPickerType]
+        });
+
+        List<string> paths = [];
+        foreach (IStorageFile file in files)
+        {
+            string? localPath = file.TryGetLocalPath();
+            if (!string.IsNullOrEmpty(localPath))
+            {
+                paths.Add(localPath);
+            }
+        }
+        if (paths.Count == 0)
+        {
+            return;
+        }
+
+        // ApkFile 用 ||| 分隔多个文件，InstallApk 会逐个安装并逐个提示结果。
+        ApkFile = string.Join("|||", paths) + "|||";
+        await InstallApk();
     }
 
     private static void ShowErrorDialog(string content, string? details = null)
