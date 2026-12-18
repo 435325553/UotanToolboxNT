@@ -16,6 +16,13 @@ internal enum AdbScanState
     Failed
 }
 
+internal enum PortProbeState
+{
+    Open,
+    Refused,
+    Timeout
+}
+
 internal sealed class AdbScanResult
 {
     public string Address { get; init; } = "";
@@ -28,8 +35,11 @@ internal sealed class AdbScanResult
 }
 
 /// <summary>
-/// 局域网 ADB 自动发现：先在本地网段做 TCP 端口探测，再对开放端口执行 adb connect。
-/// 探测范围 = 本机回环的模拟器端口 + 各网段的 5555（无线调试默认端口）+ 主网段上的模拟器端口。
+/// 局域网 ADB 自动发现。
+/// 1) 扫本机回环上的模拟器端口；
+/// 2) 扫各在用网段的 5555（无线调试默认端口），超时的目标再用更长超时补扫一次；
+/// 3) 只对「确认在线」的主机（端口被拒绝或已开放，说明主机存在）补扫常见模拟器端口，既快又不漏。
+/// 命中后逐个 adb connect。
 /// </summary>
 internal static class AdbLanScanner
 {
@@ -50,26 +60,161 @@ internal static class AdbLanScanner
     /// <summary>局域网内其它电脑上的模拟器，只探测这几个最常见的端口（5555 已单独扫描）</summary>
     private static readonly int[] LanEmulatorPorts = [7555, 16384, 62001];
 
-    private const int ProbeTimeoutMs = 350;
-    private const int MaxConcurrency = 128;
+    /// <summary>第一轮探测超时。太短会漏掉冷 ARP / Wi-Fi 省电唤醒的主机（实测 192.168.2.113 冷启动约 340ms）</summary>
+    private const int ProbeTimeoutMs = 2000;
+
+    /// <summary>对第一轮超时的目标补扫一次用的超时</summary>
+    private const int RetryTimeoutMs = 3500;
+
+    /// <summary>本机回环响应很快，不需要等那么久</summary>
+    private const int LocalProbeTimeoutMs = 600;
+
+    private const int MaxConcurrency = 192;
     private const int MaxSubnets = 4;
 
-    public static async Task<List<AdbScanResult>> ScanAsync(IProgress<string>? progress, CancellationToken token)
+    public static async Task<List<AdbScanResult>> ScanAsync(
+        IProgress<string>? progress,
+        CancellationToken token,
+        IProgress<AdbScanResult>? liveResults = null)
     {
-        List<(string Host, int Port)> targets = BuildTargets(progress);
-        progress?.Report($"共 {targets.Count} 个探测目标，开始扫描...");
+        List<AdbScanResult> results = [];
 
-        List<(string Host, int Port)> opened = await ProbeAsync(targets, progress, token);
+        // ---- 1. 本机回环上的模拟器端口 ----
+        progress?.Report("正在探测本机模拟器端口...");
+        List<(string Host, int Port)> localTargets = [.. EmulatorPorts.Select(p => ("127.0.0.1", p))];
+        Dictionary<(string Host, int Port), PortProbeState> localProbed =
+            await ProbeAsync(localTargets, LocalProbeTimeoutMs, progress, token);
         token.ThrowIfCancellationRequested();
 
-        List<AdbScanResult> results = [];
-        if (opened.Count == 0)
+        HashSet<string> aliveHosts = [];
+        List<(string Host, int Port)> opened = [];
+        foreach (KeyValuePair<(string Host, int Port), PortProbeState> pair in localProbed)
+        {
+            if (pair.Value == PortProbeState.Open)
+            {
+                opened.Add(pair.Key);
+            }
+        }
+
+        // ---- 2. 各网段的 5555 ----
+        List<Subnet> subnets = GetSubnets();
+        if (subnets.Count > 0)
+        {
+            List<(string Host, int Port)> wirelessTargets = [];
+            foreach (Subnet subnet in subnets)
+            {
+                progress?.Report($"扫描网段 {subnet.Prefix}.0/24 的 {WirelessAdbPort} 端口...");
+                for (int i = 1; i <= 254; i++)
+                {
+                    wirelessTargets.Add(($"{subnet.Prefix}.{i}", WirelessAdbPort));
+                }
+            }
+
+            Dictionary<(string Host, int Port), PortProbeState> firstPass =
+                await ProbeAsync(wirelessTargets, ProbeTimeoutMs, progress, token);
+            token.ThrowIfCancellationRequested();
+
+            foreach (KeyValuePair<(string Host, int Port), PortProbeState> pair in firstPass)
+            {
+                if (pair.Value == PortProbeState.Open)
+                {
+                    opened.Add(pair.Key);
+                }
+                else if (pair.Value == PortProbeState.Refused)
+                {
+                    // 端口被拒绝说明主机在线，后面可以补扫它的模拟器端口
+                    aliveHosts.Add(pair.Key.Host);
+                }
+            }
+
+            // 一个都没扫到时才补扫一次（更长超时），避免正常情况白白多等十几秒
+            if (!opened.Any(o => o.Port == WirelessAdbPort))
+            {
+                List<(string Host, int Port)> retryTargets =
+                    [.. firstPass.Where(p => p.Value == PortProbeState.Timeout).Select(p => p.Key)];
+                if (retryTargets.Count > 0)
+                {
+                    progress?.Report("暂未发现设备，对超时目标再用更长超时补扫一次...");
+                    Dictionary<(string Host, int Port), PortProbeState> retryPass =
+                        await ProbeAsync(retryTargets, RetryTimeoutMs, progress, token);
+                    token.ThrowIfCancellationRequested();
+                    foreach (KeyValuePair<(string Host, int Port), PortProbeState> pair in retryPass)
+                    {
+                        if (pair.Value == PortProbeState.Open)
+                        {
+                            opened.Add(pair.Key);
+                        }
+                        else if (pair.Value == PortProbeState.Refused)
+                        {
+                            aliveHosts.Add(pair.Key.Host);
+                        }
+                    }
+                }
+            }
+
+            // ---- 3. 只在确认在线的主机上补扫模拟器端口 ----
+            List<(string Host, int Port)> emulatorTargets = [];
+            foreach (Subnet subnet in subnets.Where(s => s.HasGateway))
+            {
+                if (aliveHosts.Add(subnet.LocalIp))
+                {
+                    foreach (int port in EmulatorPorts)
+                    {
+                        emulatorTargets.Add((subnet.LocalIp, port));
+                    }
+                }
+            }
+            foreach (string host in aliveHosts)
+            {
+                foreach (int port in LanEmulatorPorts)
+                {
+                    if (!opened.Contains((host, port)))
+                    {
+                        emulatorTargets.Add((host, port));
+                    }
+                }
+            }
+
+            if (emulatorTargets.Count > 0)
+            {
+                progress?.Report($"在 {aliveHosts.Count} 台在线主机上查找模拟器端口...");
+                Dictionary<(string Host, int Port), PortProbeState> emulatorProbed =
+                    await ProbeAsync(emulatorTargets, RetryTimeoutMs, progress, token);
+                token.ThrowIfCancellationRequested();
+                foreach (KeyValuePair<(string Host, int Port), PortProbeState> pair in emulatorProbed)
+                {
+                    if (pair.Value == PortProbeState.Open)
+                    {
+                        opened.Add(pair.Key);
+                    }
+                }
+            }
+        }
+
+        // 去重，本机回环优先，其次局域网
+        List<(string Host, int Port)> distinct = [.. opened.Distinct()
+            .OrderBy(t => t.Host == "127.0.0.1" ? 0 : 1)
+            .ThenBy(t => t.Host)
+            .ThenBy(t => t.Port)];
+
+        if (distinct.Count == 0)
         {
             return results;
         }
 
-        progress?.Report($"发现 {opened.Count} 个开放端口，正在尝试 adb 连接...");
-        foreach ((string host, int port) in opened)
+        // ---- 4. 逐个 adb connect ----
+        progress?.Report($"发现 {distinct.Count} 个开放端口，正在尝试 adb 连接...");
+        try
+        {
+            // 先把 adb server 拉起来：server 未启动时第一次 connect 会被拖慢甚至误判失败
+            _ = await CallExternalProgram.ADB("start-server");
+        }
+        catch
+        {
+            // 启动失败就交给后面的 connect 自己报错
+        }
+
+        foreach ((string host, int port) in distinct)
         {
             token.ThrowIfCancellationRequested();
             AdbScanResult result = new() { Address = host, Port = port };
@@ -83,6 +228,7 @@ internal static class AdbLanScanner
                 result.State = AdbScanState.Failed;
                 result.Message = ex.Message;
                 results.Add(result);
+                liveResults?.Report(result);
                 continue;
             }
 
@@ -99,67 +245,17 @@ internal static class AdbLanScanner
                 result.Message = string.IsNullOrWhiteSpace(output) ? "无响应" : output.Trim();
             }
             results.Add(result);
+            liveResults?.Report(result);
         }
 
         return results;
     }
 
-    private static List<(string Host, int Port)> BuildTargets(IProgress<string>? progress)
+    private sealed record Subnet(string Prefix, bool HasGateway, string LocalIp);
+
+    private static List<Subnet> GetSubnets()
     {
-        List<(string Host, int Port)> targets = [];
-        HashSet<string> seen = [];
-
-        void Add(string host, int port)
-        {
-            if (seen.Add($"{host}:{port}"))
-            {
-                targets.Add((host, port));
-            }
-        }
-
-        // 本机回环：模拟器一般把 adb 端口开在 localhost 上
-        foreach (int port in EmulatorPorts)
-        {
-            Add("127.0.0.1", port);
-        }
-
-        List<(string Prefix, bool HasGateway, string LocalIp)> subnets = GetSubnets();
-        foreach ((string prefix, bool hasGateway, string localIp) in subnets)
-        {
-            progress?.Report($"扫描网段 {prefix}.0/24 的 {WirelessAdbPort} 端口...");
-            for (int i = 1; i <= 254; i++)
-            {
-                Add($"{prefix}.{i}", WirelessAdbPort);
-            }
-
-            // 只有带默认网关的主网段才额外扫描模拟器端口，避免虚拟网卡把探测数量放大
-            if (hasGateway)
-            {
-                foreach (int port in EmulatorPorts)
-                {
-                    Add(localIp, port);
-                }
-                for (int i = 1; i <= 254; i++)
-                {
-                    string host = $"{prefix}.{i}";
-                    if (host == localIp)
-                    {
-                        continue;
-                    }
-                    foreach (int port in LanEmulatorPorts)
-                    {
-                        Add(host, port);
-                    }
-                }
-            }
-        }
-
-        return targets;
-    }
-
-    private static List<(string Prefix, bool HasGateway, string LocalIp)> GetSubnets()
-    {
-        List<(string Prefix, bool HasGateway, string LocalIp)> subnets = [];
+        List<Subnet> subnets = [];
         try
         {
             foreach (NetworkInterface nic in NetworkInterface.GetAllNetworkInterfaces())
@@ -170,6 +266,7 @@ internal static class AdbLanScanner
                     continue;
                 }
 
+                // 虚拟网卡（Tailscale / WSL / 虚拟机 / VPN 等）单地址 /32、/128，扫了也没用，直接跳过
                 bool hasGateway = nic.GetIPProperties().GatewayAddresses
                     .Any(g => g.Address != null && g.Address.AddressFamily == AddressFamily.InterNetwork && !g.Address.Equals(IPAddress.Any));
 
@@ -177,6 +274,10 @@ internal static class AdbLanScanner
                 {
                     IPAddress ip = addr.Address;
                     if (ip.AddressFamily != AddressFamily.InterNetwork)
+                    {
+                        continue;
+                    }
+                    if (addr.PrefixLength > 30)
                     {
                         continue;
                     }
@@ -192,7 +293,7 @@ internal static class AdbLanScanner
                     {
                         continue;
                     }
-                    subnets.Add((prefix, hasGateway, ip.ToString()));
+                    subnets.Add(new Subnet(prefix, hasGateway, ip.ToString()));
                 }
             }
         }
@@ -204,12 +305,18 @@ internal static class AdbLanScanner
         return [.. subnets.OrderByDescending(s => s.HasGateway).Take(MaxSubnets)];
     }
 
-    private static async Task<List<(string Host, int Port)>> ProbeAsync(
+    private static async Task<Dictionary<(string Host, int Port), PortProbeState>> ProbeAsync(
         List<(string Host, int Port)> targets,
+        int timeoutMs,
         IProgress<string>? progress,
         CancellationToken token)
     {
-        List<(string Host, int Port)> opened = [];
+        Dictionary<(string Host, int Port), PortProbeState> states = [];
+        if (targets.Count == 0)
+        {
+            return states;
+        }
+
         using SemaphoreSlim gate = new(MaxConcurrency);
         List<Task> tasks = [];
         int finished = 0;
@@ -221,19 +328,17 @@ internal static class AdbLanScanner
             {
                 try
                 {
-                    if (await IsPortOpenAsync(host, port, token))
+                    PortProbeState state = await IsPortOpenAsync(host, port, timeoutMs, token);
+                    lock (states)
                     {
-                        lock (opened)
-                        {
-                            opened.Add((host, port));
-                        }
+                        states[(host, port)] = state;
                     }
                 }
                 finally
                 {
                     _ = gate.Release();
                     int count = Interlocked.Increment(ref finished);
-                    if (count % 60 == 0)
+                    if (count % 80 == 0)
                     {
                         progress?.Report($"已探测 {count}/{targets.Count}...");
                     }
@@ -242,25 +347,39 @@ internal static class AdbLanScanner
         }
 
         await Task.WhenAll(tasks);
-        lock (opened)
+        lock (states)
         {
-            return [.. opened];
+            return new Dictionary<(string Host, int Port), PortProbeState>(states);
         }
     }
 
-    private static async Task<bool> IsPortOpenAsync(string host, int port, CancellationToken token)
+    private static async Task<PortProbeState> IsPortOpenAsync(string host, int port, int timeoutMs, CancellationToken token)
     {
         using TcpClient client = new();
         try
         {
             using CancellationTokenSource cts = CancellationTokenSource.CreateLinkedTokenSource(token);
-            cts.CancelAfter(ProbeTimeoutMs);
+            cts.CancelAfter(timeoutMs);
             await client.ConnectAsync(host, port, cts.Token);
-            return true;
+            return PortProbeState.Open;
+        }
+        catch (SocketException ex)
+        {
+            // 端口被主动拒绝 = 主机在线但该端口没开；其它（超时、不可达）按超时处理
+            return ex.SocketErrorCode == SocketError.ConnectionRefused
+                ? PortProbeState.Refused
+                : PortProbeState.Timeout;
+        }
+        catch (OperationCanceledException)
+        {
+            return PortProbeState.Timeout;
         }
         catch
         {
-            return false;
+            return PortProbeState.Timeout;
         }
     }
 }
+
+
+
