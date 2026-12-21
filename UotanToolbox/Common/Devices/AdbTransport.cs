@@ -72,6 +72,22 @@ namespace UotanToolbox.Common.Devices
 
                 var id = parts[0];
                 var state = parts[1];
+
+                // 无线连接留下的 offline 记录是已经失联的地址（例如设备换了 IP），
+                // 留着只会让设备下拉框里出现连不上的条目，这里直接断开并跳过。
+                if (id.Contains(':') && string.Equals(state, "offline", StringComparison.OrdinalIgnoreCase))
+                {
+                    try
+                    {
+                        _ = await CallExternalProgram.ADB($"disconnect {id}");
+                    }
+                    catch
+                    {
+                        // 清理失败不影响列表
+                    }
+                    continue;
+                }
+
                 var properties = new Dictionary<string, string>
                 {
                     ["State"] = state
