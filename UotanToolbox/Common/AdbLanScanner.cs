@@ -147,8 +147,10 @@ internal static class AdbLanScanner
                     blindTargets.Add(($"{subnet.Prefix}.{i}", WirelessAdbPort));
                 }
 
+                // 已经 ping 过、ARP 是热的，没必要再等 2 秒；只有一台在线主机都没找到时才深度再扫
+                bool deepScan = aliveSet.Count <= 1;
                 Dictionary<(string Host, int Port), PortProbeState> blind =
-                    await ProbeAsync(blindTargets, BlindTimeoutMs, progress, token);
+                    await ProbeAsync(blindTargets, deepScan ? BlindTimeoutMs : 1200, progress, token);
                 token.ThrowIfCancellationRequested();
 
                 List<(string Host, int Port)> blindTimeouts = [];
@@ -165,7 +167,7 @@ internal static class AdbLanScanner
                     }
                 }
 
-                if (!subnetFound && blindTimeouts.Count > 0)
+                if (!subnetFound && deepScan && blindTimeouts.Count > 0)
                 {
                     progress?.Report("暂未发现设备，对超时目标再用更长超时补扫一次...");
                     Dictionary<(string Host, int Port), PortProbeState> retry =
@@ -203,7 +205,24 @@ internal static class AdbLanScanner
             return results;
         }
 
-        // ---- 3. 逐个 adb connect ----
+        // ---- 3. 清掉 adb 里已经失联的旧连接，避免「already connected」的假成功 ----
+        Dictionary<string, string> states = await GetAdbStatesAsync();
+        List<string> staleEndpoints = [.. states
+            .Where(s => s.Key.Contains(':') && !string.Equals(s.Value, "device", StringComparison.OrdinalIgnoreCase))
+            .Select(s => s.Key)];
+        foreach (string stale in staleEndpoints)
+        {
+            try
+            {
+                _ = await CallExternalProgram.ADB($"disconnect {stale}");
+            }
+            catch
+            {
+                // 清理失败不影响后续连接
+            }
+        }
+
+        // ---- 4. 逐个 adb connect ----
         progress?.Report($"发现 {distinct.Count} 个开放端口，正在尝试 adb 连接...");
         try
         {
@@ -219,10 +238,11 @@ internal static class AdbLanScanner
         {
             token.ThrowIfCancellationRequested();
             AdbScanResult result = new() { Address = host, Port = port };
+            string endpoint = $"{host}:{port}";
             string output;
             try
             {
-                output = await CallExternalProgram.ADB($"connect {host}:{port}");
+                output = await CallExternalProgram.ADB($"connect {endpoint}");
             }
             catch (Exception ex)
             {
@@ -233,23 +253,80 @@ internal static class AdbLanScanner
                 continue;
             }
 
-            if (output.Contains("connected to", StringComparison.OrdinalIgnoreCase) ||
+            // adb 对「记录里还有这条连接」的地址会直接回 already connected，
+            // 哪怕设备早已失联，所以必须用 devices 的真实状态确认。
+            string state = await GetSingleAdbStateAsync(endpoint);
+            if (!string.Equals(state, "device", StringComparison.OrdinalIgnoreCase) &&
                 output.Contains("already connected", StringComparison.OrdinalIgnoreCase))
+            {
+                // 记录是假的：断开后重连一次
+                _ = await CallExternalProgram.ADB($"disconnect {endpoint}");
+                output = await CallExternalProgram.ADB($"connect {endpoint}");
+                state = await GetSingleAdbStateAsync(endpoint);
+            }
+
+            if (string.Equals(state, "device", StringComparison.OrdinalIgnoreCase))
             {
                 result.State = AdbScanState.Connected;
                 result.Message = output.Trim();
-                progress?.Report($"已连接 {host}:{port}");
+                progress?.Report($"已连接 {endpoint}");
             }
             else
             {
                 result.State = AdbScanState.Failed;
-                result.Message = string.IsNullOrWhiteSpace(output) ? "无响应" : output.Trim();
+                result.Message = state switch
+                {
+                    "offline" => "已失联（offline），已清理该连接记录",
+                    "unauthorized" => "未授权，请在看板上确认 USB 调试",
+                    "" => string.IsNullOrWhiteSpace(output) ? "无响应" : output.Trim(),
+                    _ => string.IsNullOrWhiteSpace(state) ? output.Trim() : state
+                };
+                if (string.Equals(state, "offline", StringComparison.OrdinalIgnoreCase))
+                {
+                    _ = await CallExternalProgram.ADB($"disconnect {endpoint}");
+                }
             }
             results.Add(result);
             liveResults?.Report(result);
         }
 
         return results;
+    }
+
+    /// <summary>读取 adb devices 的 地址->状态 映射</summary>
+    private static async Task<Dictionary<string, string>> GetAdbStatesAsync()
+    {
+        Dictionary<string, string> states = [];
+        try
+        {
+            string output = await CallExternalProgram.ADB("devices");
+            foreach (string line in output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+            {
+                string trimmed = line.Trim();
+                if (string.IsNullOrWhiteSpace(trimmed) ||
+                    trimmed.StartsWith("List of devices", StringComparison.OrdinalIgnoreCase) ||
+                    trimmed.StartsWith("*", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+                string[] parts = trimmed.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length >= 2)
+                {
+                    states[parts[0]] = parts[1];
+                }
+            }
+        }
+        catch
+        {
+            // 读不到状态就按未知处理
+        }
+        return states;
+    }
+
+    private static async Task<string> GetSingleAdbStateAsync(string endpoint)
+    {
+        Dictionary<string, string> states = await GetAdbStatesAsync();
+        return states.TryGetValue(endpoint, out string? state) ? state : string.Empty;
     }
 
     /// <summary>
