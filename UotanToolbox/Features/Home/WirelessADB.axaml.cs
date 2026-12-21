@@ -169,6 +169,16 @@ public partial class WirelessADB : SukiWindow
             {
                 IPAndPort.Text = firstAddress;
                 ScanStatus.Text = string.Format(GetTranslation("Home_AutoScanDone"), connected);
+                // 连接成功后刷新设备列表：清掉失联的旧记录并让下拉框立刻更新
+                try
+                {
+                    await Global.DeviceManager.ScanAsync();
+                    await Global.DeviceManager.ScanAsync();
+                }
+                catch
+                {
+                    // 刷新失败不影响连接结果
+                }
                 _ = await GetDevicesInfo.SetDevicesInfoLittle();
                 _thisDialogManager.CreateDialog().WithTitle(GetTranslation("Common_Succ")).OfType(NotificationType.Success).WithContent(ScanStatus.Text).Dismiss().ByClickingBackground().TryShow();
             }
