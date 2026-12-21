@@ -102,7 +102,8 @@ namespace UotanToolbox.Common.Devices
                         missCount++;
                         _missingScanCounts[id] = missCount;
                     }
-                    if (missCount < 2)
+                    // 无线连接（ip:port）一旦探测不到就直接移除；USB 设备才做两轮去抖
+                    if (missCount < 2 && !id.Contains(':'))
                     {
                         continue;
                     }
