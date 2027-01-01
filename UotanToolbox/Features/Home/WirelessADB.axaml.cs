@@ -168,7 +168,7 @@ public partial class WirelessADB : SukiWindow
             if (connected > 0)
             {
                 IPAndPort.Text = firstAddress;
-                ScanStatus.Text = string.Format(GetTranslation("Home_AutoScanDone"), connected);
+                ScanStatus.Text = string.Format(GetTranslation("Home_AutoScanDone"), connected) + $"  [{AdbLanScanner.LastSummary}]";
                 // 连接成功后刷新设备列表：清掉失联的旧记录并让下拉框立刻更新
                 try
                 {
@@ -184,11 +184,11 @@ public partial class WirelessADB : SukiWindow
             }
             else if (results.Count == 0)
             {
-                ScanStatus.Text = GetTranslation("Home_AutoScanNone");
+                ScanStatus.Text = GetTranslation("Home_AutoScanNone") + $"  [{AdbLanScanner.LastSummary}]";
             }
             else
             {
-                ScanStatus.Text = string.Format(GetTranslation("Home_AutoScanFail"), results.Count);
+                ScanStatus.Text = string.Format(GetTranslation("Home_AutoScanFail"), results.Count) + $"  [{AdbLanScanner.LastSummary}]";
             }
         }
         catch (OperationCanceledException)

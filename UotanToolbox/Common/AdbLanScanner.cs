@@ -37,10 +37,11 @@ internal sealed class AdbScanResult
 }
 
 /// <summary>
-/// 局域网 ADB 自动发现，两段式：
-/// 1) 先找「活着的设备」：ICMP ping 扫一遍 + 读本机 ARP 邻居表（顺带把 ARP 缓存捂热，后面 TCP 连接就是毫秒级）；
-/// 2) 只对存活主机探端口：5555（无线调试）+ 常见模拟器端口。
-/// 存活主机上什么都没探到时才退回全 /24 盲扫，保证极端情况也不漏。命中后逐个 adb connect。
+/// 局域网 ADB 自动发现。3.9.0 起改为「全段直扫」：
+/// 对每个网段的 254 个地址逐个做 TCP 连接（5555），不依赖 ICMP ping、也不依赖 ARP 表里先有记录。
+/// TCP 连接本身会让内核顺手做 ARP 解析，所以即使手机屏蔽 ping（息屏 Doze、路由器 ICMP 过滤），
+/// 只要 5555 在监听就一定能被发现。
+/// 扫到「有响应」（端口开放或被拒绝）的地址后，再补探常见模拟器端口；一台都没连上时自动重试。
 /// </summary>
 internal static class AdbLanScanner
 {
@@ -58,137 +59,140 @@ internal static class AdbLanScanner
         21503,                       // 逍遥模拟器
     ];
 
-    /// <summary>局域网内其它电脑上的模拟器，只探这几个最常见的端口（5555 已单独扫描）</summary>
+    /// <summary>局域网内其它电脑上的模拟器，只探这几个最常见的端口（5555 已单独全段扫描）</summary>
     private static readonly int[] LanEmulatorPorts = [7555, 16384, 62001];
 
-    /// <summary>存活探测的 ping 超时</summary>
-    private const int PingTimeoutMs = 700;
-
-    /// <summary>存活主机上的端口探测超时（ARP 已热，通常几毫秒就回）</summary>
-    private const int ProbeTimeoutMs = 800;
-
-    /// <summary>退回全 /24 盲扫时的超时</summary>
-    private const int BlindTimeoutMs = 2000;
+    /// <summary>全段探测单个地址的超时（ARP 命中通常几毫秒，未命中会等满这个时间）</summary>
+    private const int ProbeTimeoutMs = 900;
 
     /// <summary>本机回环响应很快，不需要等那么久</summary>
     private const int LocalProbeTimeoutMs = 600;
 
-    private const int ProbeConcurrency = 192;
-    private const int PingConcurrency = 128;
+    private const int ProbeConcurrency = 254;
     private const int MaxSubnets = 4;
+
+    /// <summary>一台都没连上时的总扫描轮数（覆盖手机刚重启、adbd 还没监听的窗口）</summary>
+    private const int MaxAttempts = 3;
+
+    /// <summary>重试间隔（秒）</summary>
+    private const int RetryDelaySeconds = 4;
+
+    /// <summary>最近一次扫描的实测摘要，供界面显示（探测地址数 / 开放端口数 / 耗时）</summary>
+    public static string LastSummary { get; private set; } = "";
 
     public static async Task<List<AdbScanResult>> ScanAsync(
         IProgress<string>? progress,
         CancellationToken token,
         IProgress<AdbScanResult>? liveResults = null)
     {
+        Stopwatch watch = Stopwatch.StartNew();
         List<AdbScanResult> results = [];
+        int addresses = 0;
+        int openPorts = 0;
 
-        // ---- 1. 本机回环上的模拟器端口 ----
-        progress?.Report("正在探测本机模拟器端口...");
+        for (int attempt = 1; attempt <= MaxAttempts; attempt++)
+        {
+            (results, addresses, openPorts) = await ScanOnceAsync(progress, token, liveResults, attempt);
+            LastSummary = $"{addresses} addr · {openPorts} open · {watch.Elapsed.TotalSeconds:F1}s";
+
+            bool connected = results.Any(r => r.State == AdbScanState.Connected);
+            if (connected || attempt >= MaxAttempts)
+            {
+                break;
+            }
+
+            // 没连上：可能是手机刚重启、adbd 还没开始监听，等一会儿再扫一遍
+            progress?.Report($"未发现可连接的设备（{LastSummary}），{RetryDelaySeconds} 秒后重试（第 {attempt + 1}/{MaxAttempts} 轮）...");
+            await Task.Delay(RetryDelaySeconds * 1000, token);
+        }
+
+        return results;
+    }
+
+    private static async Task<(List<AdbScanResult> Results, int Addresses, int OpenPorts)> ScanOnceAsync(
+        IProgress<string>? progress,
+        CancellationToken token,
+        IProgress<AdbScanResult>? liveResults,
+        int attempt)
+    {
+        List<(string Host, int Port)> opened = [];
+        int addresses = 0;
+
+        // ---- 1. 本机回环上的模拟器端口（和局域网扫描并行跑） ----
+        progress?.Report(attempt > 1 ? $"第 {attempt} 轮：正在探测本机模拟器端口..." : "正在探测本机模拟器端口...");
         List<(string Host, int Port)> localTargets = [.. EmulatorPorts.Select(p => ("127.0.0.1", p))];
-        // 本机模拟器端口和局域网扫描并行跑，省掉将近 1 秒
         Task<Dictionary<(string Host, int Port), PortProbeState>> localTask =
             ProbeAsync(localTargets, LocalProbeTimeoutMs, progress, token);
 
-        List<(string Host, int Port)> opened = [];
-
-        // ---- 2. 每个网段：先找存活主机，再只探这些主机的端口 ----
-        List<Subnet> subnets = GetSubnets();
-        foreach (Subnet subnet in subnets)
+        // ---- 2. 每个网段：254 个地址全段直扫 5555 ----
+        foreach (Subnet subnet in GetSubnets())
         {
-            progress?.Report($"正在查找网段 {subnet.Prefix}.0/24 的在线设备...");
-            List<string> alive = await GetAliveHostsAsync(subnet, progress, token);
-            token.ThrowIfCancellationRequested();
+            progress?.Report($"正在扫描网段 {subnet.Prefix}.0/24：254 个地址逐个探测 {WirelessAdbPort}...");
 
-            HashSet<string> aliveSet = [.. alive];
-            _ = aliveSet.Add(subnet.LocalIp);
-            progress?.Report($"网段 {subnet.Prefix}.0/24 在线 {aliveSet.Count} 台，开始探测端口...");
-
-            List<(string Host, int Port)> targets = [];
-            foreach (string host in aliveSet)
+            List<(string Host, int Port)> sweep = [];
+            for (int i = 1; i <= 254; i++)
             {
-                if (host != subnet.LocalIp)
-                {
-                    targets.Add((host, WirelessAdbPort));
-                }
-                foreach (int port in LanEmulatorPorts)
-                {
-                    targets.Add((host, port));
-                }
-            }
-            // 本机自己也可能是模拟器宿主
-            foreach (int port in EmulatorPorts)
-            {
-                targets.Add((subnet.LocalIp, port));
+                sweep.Add(($"{subnet.Prefix}.{i}", WirelessAdbPort));
             }
 
             Dictionary<(string Host, int Port), PortProbeState> probed =
-                await ProbeAsync(targets, ProbeTimeoutMs, progress, token);
+                await ProbeAsync(sweep, ProbeTimeoutMs, progress, token);
             token.ThrowIfCancellationRequested();
+            addresses += sweep.Count;
 
-            bool subnetFound = false;
+            // 端口开放 = 就是它；端口被拒绝 = 主机在线但没开 5555（这些地址顺手补探模拟器端口）
+            HashSet<string> responsive = [];
+            int openInSubnet = 0;
             foreach (KeyValuePair<(string Host, int Port), PortProbeState> pair in probed)
             {
                 if (pair.Value == PortProbeState.Open)
                 {
                     opened.Add(pair.Key);
-                    subnetFound = true;
+                    openInSubnet++;
+                    _ = responsive.Add(pair.Key.Host);
+                }
+                else if (pair.Value == PortProbeState.Refused)
+                {
+                    _ = responsive.Add(pair.Key.Host);
                 }
             }
 
-            // 存活主机上一个 ADB 端口都没有：可能这批主机屏蔽了 ICMP，退回全 /24 盲扫一次
-            if (!subnetFound)
+            progress?.Report($"网段 {subnet.Prefix}.0/24：254 个地址扫描完成，响应 {responsive.Count} 台，开放 {WirelessAdbPort} 端口 {openInSubnet} 个");
+
+            List<(string Host, int Port)> extra = [];
+            foreach (string host in responsive)
             {
-                progress?.Report($"网段 {subnet.Prefix}.0/24 在在线设备上未找到端口，改为全段扫描...");
-                List<(string Host, int Port)> blindTargets = [];
-                for (int i = 1; i <= 254; i++)
+                foreach (int port in LanEmulatorPorts)
                 {
-                    blindTargets.Add(($"{subnet.Prefix}.{i}", WirelessAdbPort));
+                    extra.Add((host, port));
                 }
+            }
+            // 本机自己也可能被模拟器监听在局域网地址上
+            foreach (int port in EmulatorPorts)
+            {
+                extra.Add((subnet.LocalIp, port));
+            }
 
-                // 已经 ping 过、ARP 是热的，没必要再等 2 秒；只有一台在线主机都没找到时才深度再扫
-                bool deepScan = aliveSet.Count <= 1;
-                Dictionary<(string Host, int Port), PortProbeState> blind =
-                    await ProbeAsync(blindTargets, deepScan ? BlindTimeoutMs : 1200, progress, token);
+            if (extra.Count > 0)
+            {
+                Dictionary<(string Host, int Port), PortProbeState> more =
+                    await ProbeAsync(extra, ProbeTimeoutMs, progress, token);
                 token.ThrowIfCancellationRequested();
-
-                List<(string Host, int Port)> blindTimeouts = [];
-                foreach (KeyValuePair<(string Host, int Port), PortProbeState> pair in blind)
+                foreach (KeyValuePair<(string Host, int Port), PortProbeState> pair in more)
                 {
-                    if (pair.Value == PortProbeState.Open)
+                    if (pair.Value == PortProbeState.Open && !opened.Contains(pair.Key))
                     {
                         opened.Add(pair.Key);
-                        subnetFound = true;
-                    }
-                    else if (pair.Value == PortProbeState.Timeout)
-                    {
-                        blindTimeouts.Add(pair.Key);
-                    }
-                }
-
-                if (!subnetFound && deepScan && blindTimeouts.Count > 0)
-                {
-                    progress?.Report("暂未发现设备，对超时目标再用更长超时补扫一次...");
-                    Dictionary<(string Host, int Port), PortProbeState> retry =
-                        await ProbeAsync(blindTimeouts, 3500, progress, token);
-                    token.ThrowIfCancellationRequested();
-                    foreach (KeyValuePair<(string Host, int Port), PortProbeState> pair in retry)
-                    {
-                        if (pair.Value == PortProbeState.Open)
-                        {
-                            opened.Add(pair.Key);
-                            subnetFound = true;
-                        }
                     }
                 }
             }
         }
 
+        // ---- 3. 收拢本机回环结果 ----
         Dictionary<(string Host, int Port), PortProbeState> localProbed = await localTask;
         foreach (KeyValuePair<(string Host, int Port), PortProbeState> pair in localProbed)
         {
-            if (pair.Value == PortProbeState.Open)
+            if (pair.Value == PortProbeState.Open && !opened.Contains(pair.Key))
             {
                 opened.Add(pair.Key);
             }
@@ -200,12 +204,13 @@ internal static class AdbLanScanner
             .ThenBy(t => t.Host)
             .ThenBy(t => t.Port)];
 
+        int openPorts = distinct.Count;
         if (distinct.Count == 0)
         {
-            return results;
+            return ([], addresses, 0);
         }
 
-        // ---- 3. 清掉 adb 里已经失联的旧连接，避免「already connected」的假成功 ----
+        // ---- 4. 清理 adb 里已经失联的旧连接，避免「already connected」的假成功 ----
         Dictionary<string, string> states = await GetAdbStatesAsync();
         List<string> staleEndpoints = [.. states
             .Where(s => s.Key.Contains(':') && !string.Equals(s.Value, "device", StringComparison.OrdinalIgnoreCase))
@@ -222,7 +227,7 @@ internal static class AdbLanScanner
             }
         }
 
-        // ---- 4. 逐个 adb connect ----
+        // ---- 5. 逐个 adb connect ----
         progress?.Report($"发现 {distinct.Count} 个开放端口，正在尝试 adb 连接...");
         try
         {
@@ -234,6 +239,7 @@ internal static class AdbLanScanner
             // 启动失败就交给后面的 connect 自己报错
         }
 
+        List<AdbScanResult> results = [];
         foreach ((string host, int port) in distinct)
         {
             token.ThrowIfCancellationRequested();
@@ -290,7 +296,7 @@ internal static class AdbLanScanner
             liveResults?.Report(result);
         }
 
-        return results;
+        return (results, addresses, openPorts);
     }
 
     /// <summary>读取 adb devices 的 地址->状态 映射</summary>
@@ -327,105 +333,6 @@ internal static class AdbLanScanner
     {
         Dictionary<string, string> states = await GetAdbStatesAsync();
         return states.TryGetValue(endpoint, out string? state) ? state : string.Empty;
-    }
-
-    /// <summary>
-    /// 找存活主机：ICMP ping + 本机 ARP 邻居表。
-    /// ping 一遍顺带把 ARP 缓存填满，后面 TCP 连接就快；ARP 表能补上「屏蔽 ICMP 但确实是本网段设备」的主机。
-    /// </summary>
-    private static async Task<List<string>> GetAliveHostsAsync(Subnet subnet, IProgress<string>? progress, CancellationToken token)
-    {
-        HashSet<string> alive = [.. GetArpNeighbors(subnet.Prefix)];
-
-        using SemaphoreSlim gate = new(PingConcurrency);
-        List<Task> tasks = [];
-        int finished = 0;
-        for (int i = 1; i <= 254; i++)
-        {
-            string host = $"{subnet.Prefix}.{i}";
-            await gate.WaitAsync(token);
-            tasks.Add(Task.Run(async () =>
-            {
-                try
-                {
-                    using Ping ping = new();
-                    PingReply reply = await ping.SendPingAsync(host, PingTimeoutMs);
-                    if (reply.Status == IPStatus.Success)
-                    {
-                        lock (alive)
-                        {
-                            _ = alive.Add(host);
-                        }
-                    }
-                }
-                catch
-                {
-                    // 单台探测异常不影响整轮
-                }
-                finally
-                {
-                    _ = gate.Release();
-                    int count = Interlocked.Increment(ref finished);
-                    if (count % 80 == 0)
-                    {
-                        progress?.Report($"已探测 {count}/254 台主机是否在线...");
-                    }
-                }
-            }, token));
-        }
-
-        await Task.WhenAll(tasks);
-
-        lock (alive)
-        {
-            return [.. alive.OrderBy(a => a)];
-        }
-    }
-
-    /// <summary>读 Windows ARP 表里本网段的邻居（至少说明它在本网段出现过）</summary>
-    private static List<string> GetArpNeighbors(string prefix)
-    {
-        List<string> hosts = [];
-        try
-        {
-            ProcessStartInfo psi = new("arp", "-a")
-            {
-                CreateNoWindow = true,
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true
-            };
-            using Process process = Process.Start(psi)!;
-            string output = process.StandardOutput.ReadToEnd();
-            process.WaitForExit(3000);
-
-            foreach (string line in output.Split('\n'))
-            {
-                string[] parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                if (parts.Length < 2 || !parts[0].StartsWith(prefix + ".", StringComparison.Ordinal))
-                {
-                    continue;
-                }
-
-                string mac = parts[1].ToLowerInvariant();
-                if (!Regex.IsMatch(mac, "^([0-9a-f]{2}-){5}[0-9a-f]{2}$"))
-                {
-                    continue;
-                }
-                // 过滤广播 / 组播 / 全零占位
-                if (mac.StartsWith("ff-ff-ff") || mac.StartsWith("01-00-5e") ||
-                    mac.StartsWith("00-00-00") || mac.StartsWith("33-33"))
-                {
-                    continue;
-                }
-                hosts.Add(parts[0]);
-            }
-        }
-        catch
-        {
-            // 拿不到 ARP 表就只靠 ping
-        }
-        return hosts;
     }
 
     private sealed record Subnet(string Prefix, bool HasGateway, string LocalIp);
@@ -517,7 +424,7 @@ internal static class AdbLanScanner
                     int count = Interlocked.Increment(ref finished);
                     if (count % 80 == 0 && targets.Count > 80)
                     {
-                        progress?.Report($"已探测 {count}/{targets.Count}...");
+                        progress?.Report($"已探测 {count}/{targets.Count} 个地址...");
                     }
                 }
             }, token));
@@ -557,5 +464,3 @@ internal static class AdbLanScanner
         }
     }
 }
-
-
