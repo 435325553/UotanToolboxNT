@@ -3,6 +3,7 @@ using Avalonia.Controls.Notifications;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Threading;
 using SukiUI.Controls;
 using SukiUI.Dialogs;
 using SukiUI.Toasts;
@@ -32,6 +33,12 @@ public partial class WirelessADB : SukiWindow
     private readonly ObservableCollection<string> _foundDevices = [];
     private bool _lanScanning;
 
+    // 无操作 30 秒自动关窗：标题栏显示倒计时，光标在输入框里时暂停
+    private const int AutoCloseSeconds = 30;
+    private readonly DispatcherTimer _autoCloseTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private int _autoCloseSecondsLeft = AutoCloseSeconds;
+    private string _baseTitle = string.Empty;
+
     public static Bitmap ConvertToBitmap(byte[] imageData)
     {
         using (var stream = new MemoryStream(imageData))
@@ -55,10 +62,45 @@ public partial class WirelessADB : SukiWindow
         this.GetObservable(ClientSizeProperty).Subscribe(OnClientSizeChanged);
         this.CanResize = Global.SetResize;
         Closed += OnClosed;
+
+        _baseTitle = string.IsNullOrWhiteSpace(Title) ? "无线连接" : Title!;
+        _autoCloseTimer.Tick += AutoCloseTimer_Tick;
+        UpdateAutoCloseTitle(paused: false);
+        _autoCloseTimer.Start();
+    }
+
+    private void AutoCloseTimer_Tick(object? sender, EventArgs e)
+    {
+        // 鼠标点进输入框（IP和端口 / 配对码）就不自动关，避免正在输入被关掉
+        bool typing = IPAndPort.IsKeyboardFocusWithin || PairingCode.IsKeyboardFocusWithin;
+        if (typing)
+        {
+            UpdateAutoCloseTitle(paused: true);
+            return;
+        }
+
+        _autoCloseSecondsLeft--;
+        if (_autoCloseSecondsLeft <= 0)
+        {
+            _autoCloseTimer.Stop();
+            Close();
+            return;
+        }
+
+        UpdateAutoCloseTitle(paused: false);
+    }
+
+    private void UpdateAutoCloseTitle(bool paused)
+    {
+        Title = paused
+            ? $"{_baseTitle}（自动关闭已暂停：正在输入）"
+            : $"{_baseTitle}（{_autoCloseSecondsLeft} 秒后自动关闭）";
     }
 
     private void OnClosed(object? sender, EventArgs e)
     {
+        _autoCloseTimer.Stop();
+        _autoCloseTimer.Tick -= AutoCloseTimer_Tick;
         _scanCts?.Cancel();
         _scanCts?.Dispose();
         _scanCts = null;
