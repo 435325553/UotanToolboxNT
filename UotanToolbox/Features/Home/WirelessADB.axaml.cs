@@ -128,10 +128,18 @@ public partial class WirelessADB : SukiWindow
         _lanScanCts?.Dispose();
         _lanScanCts = new CancellationTokenSource();
         CancellationToken token = _lanScanCts.Token;
+        bool scanFinished = false;
 
         try
         {
-            Progress<string> progress = new(text => ScanStatus.Text = text);
+            Progress<string> progress = new(text =>
+            {
+                // 扫描结束后不再接受扫描器进度文，避免把最终结果行覆盖掉
+                if (!scanFinished)
+                {
+                    ScanStatus.Text = text;
+                }
+            });
             // 每连上一台就立刻显示，不用等全部扫完
             Progress<AdbScanResult> liveResults = new(result =>
             {
@@ -142,10 +150,12 @@ public partial class WirelessADB : SukiWindow
                 }
             });
             List<AdbScanResult> results = await AdbLanScanner.ScanAsync(progress, token, liveResults);
+            scanFinished = true;
             token.ThrowIfCancellationRequested();
 
             int connected = 0;
             string firstAddress = string.Empty;
+            string firstLanAddress = string.Empty;
             foreach (AdbScanResult result in results)
             {
                 bool ok = result.State == AdbScanState.Connected;
@@ -155,6 +165,13 @@ public partial class WirelessADB : SukiWindow
                     if (string.IsNullOrEmpty(firstAddress))
                     {
                         firstAddress = result.Endpoint;
+                    }
+
+                    // 局域网真机优先于本机模拟器端口：IP 框和主界面下拉框都切到它
+                    if (string.IsNullOrEmpty(firstLanAddress) &&
+                        !result.Endpoint.StartsWith("127.", StringComparison.Ordinal))
+                    {
+                        firstLanAddress = result.Endpoint;
                     }
                 }
                 string state = ok ? GetTranslation("WirelessADB_Connected") : result.Message;
@@ -167,20 +184,12 @@ public partial class WirelessADB : SukiWindow
 
             if (connected > 0)
             {
-                IPAndPort.Text = firstAddress;
+                string targetAddress = string.IsNullOrEmpty(firstLanAddress) ? firstAddress : firstLanAddress;
+                IPAndPort.Text = targetAddress;
                 ScanStatus.Text = string.Format(GetTranslation("Home_AutoScanDone"), connected) + $"  [{AdbLanScanner.LastSummary}]";
-                // 连接成功后刷新设备列表：清掉失联的旧记录并让下拉框立刻更新
-                try
-                {
-                    await Global.DeviceManager.ScanAsync();
-                    await Global.DeviceManager.ScanAsync();
-                }
-                catch
-                {
-                    // 刷新失败不影响连接结果
-                }
-                _ = await GetDevicesInfo.SetDevicesInfoLittle();
-                _thisDialogManager.CreateDialog().WithTitle(GetTranslation("Common_Succ")).OfType(NotificationType.Success).WithContent(ScanStatus.Text).Dismiss().ByClickingBackground().TryShow();
+                // 不再弹模态框：结果直接写在状态行，下面列表就是明细，不会挡住任何东西
+                // 刷新设备列表 + 切主界面下拉框：整段丢到后台，不再堵住扫描按钮
+                _ = AfterConnectAsync(targetAddress);
             }
             else if (results.Count == 0)
             {
@@ -203,6 +212,55 @@ public partial class WirelessADB : SukiWindow
         {
             _lanScanning = false;
             AutoScanButton.IsEnabled = true;
+        }
+    }
+
+    /// <summary>
+    /// 扫描连上之后的后处理：刷新设备列表、刷新主页设备信息、把下拉框切到新设备。
+    /// 全部丢在后台跑，失败也不影响已经建立的连接。
+    /// </summary>
+    private static async Task AfterConnectAsync(string deviceId)
+    {
+        try
+        {
+            await Global.DeviceManager.ScanAsync();
+            await Global.DeviceManager.ScanAsync();
+        }
+        catch
+        {
+            // 刷新失败不影响连接结果
+        }
+
+        try
+        {
+            await GetDevicesInfo.SetDevicesInfoLittle();
+        }
+        catch
+        {
+            // 主页信息刷新失败不影响连接结果
+        }
+
+        await SwitchMainSelectionAsync(deviceId);
+    }
+
+    /// <summary>
+    /// 把主界面设备下拉框切到刚连上的设备。不等待、不抛异常，避免拖慢扫描流程。
+    /// </summary>
+    private static async Task SwitchMainSelectionAsync(string deviceId)
+    {
+        try
+        {
+            HomeViewModel? home = GlobalData.MainViewModelInstance?.DemoPages.OfType<HomeViewModel>().FirstOrDefault();
+            if (home == null || string.IsNullOrEmpty(deviceId))
+            {
+                return;
+            }
+
+            await home.SelectDeviceAsync(deviceId);
+        }
+        catch
+        {
+            // 切换失败不影响连接结果
         }
     }
 

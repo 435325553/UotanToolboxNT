@@ -206,6 +206,38 @@ public partial class HomeViewModel : MainPageBase, IDisposable
         }
     }
 
+    /// <summary>
+    /// 把主界面设备下拉框切到指定设备（无线扫描连上新设备后调用）。
+    /// 先按完整 Id 匹配，匹配不到再按同 IP 的其他写法匹配。
+    /// </summary>
+    public async Task SelectDeviceAsync(string deviceId)
+    {
+        if (string.IsNullOrWhiteSpace(deviceId) || Global.DeviceManager == null)
+        {
+            return;
+        }
+
+        await Global.DeviceManager.ScanAsync();
+
+        List<string> ids = Global.DeviceManager.Devices.Select(d => d.Id).ToList();
+        string? target = ids.FirstOrDefault(id => string.Equals(id, deviceId, StringComparison.OrdinalIgnoreCase));
+        if (target == null)
+        {
+            string host = deviceId.Split(':')[0];
+            target = ids.FirstOrDefault(id =>
+                id.StartsWith(host + ":", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(id, host, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (target == null)
+        {
+            return;
+        }
+
+        // refreshDetails 会顺带把主页设备信息刷成这台，切完立刻能看到新设备
+        await GetDevicesList(showWarning: false, preferredSelection: target, resetWhenEmpty: false, rescan: false, refreshDetails: true);
+    }
+
     private async Task ApplySelectionAndRefreshAsync(string deviceId)
     {
         if (string.IsNullOrWhiteSpace(deviceId) || SimpleContent == null || !SimpleContent.Contains(deviceId))
